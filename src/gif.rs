@@ -21,10 +21,13 @@ pub(crate) struct GifRecording {
 
 impl Context {
     /// Record the next `frames` frames as an animated GIF at `fps` frames per
-    /// second, saved to `sketch.gif` in the working directory. Call once,
-    /// typically in `setup`. The file is finished once all frames are recorded.
+    /// second. The file is named after the sketch with a running suffix —
+    /// `<sketch>-1.gif`, `<sketch>-2.gif`, ... in the working directory (first
+    /// free suffix wins). Call once, typically in `setup`. The file is
+    /// finished once all frames are recorded.
     pub fn save_gif(&mut self, fps: u16, frames: u64) {
-        if let Err(e) = self.save_gif_to("sketch.gif", fps, frames) {
+        let path = next_gif_path_in(".", &self.sketch_name);
+        if let Err(e) = self.save_gif_to(&path, fps, frames) {
             eprintln!("save_gif: {e}");
         }
     }
@@ -91,5 +94,39 @@ impl Context {
             self.gif = None;
         }
         finished
+    }
+}
+
+/// Next free GIF path for a sketch in `dir`: `<name>-1.gif`, `<name>-2.gif`, ...
+pub(crate) fn next_gif_path_in(dir: &str, name: &str) -> String {
+    let mut n = 1;
+    loop {
+        let p = if dir == "." {
+            format!("{name}-{n}.gif")
+        } else {
+            format!("{dir}/{name}-{n}.gif")
+        };
+        if !std::path::Path::new(&p).exists() {
+            return p;
+        }
+        n += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gif_paths_get_running_suffix() {
+        let dir = std::env::temp_dir().join(format!("diogenes-gifname-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_str().unwrap();
+        assert_eq!(next_gif_path_in(d, "random_lines"), format!("{d}/random_lines-1.gif"));
+        std::fs::write(dir.join("random_lines-1.gif"), b"x").unwrap();
+        assert_eq!(next_gif_path_in(d, "random_lines"), format!("{d}/random_lines-2.gif"));
+        std::fs::write(dir.join("random_lines-2.gif"), b"x").unwrap();
+        assert_eq!(next_gif_path_in(d, "random_lines"), format!("{d}/random_lines-3.gif"));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

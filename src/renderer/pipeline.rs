@@ -78,19 +78,19 @@ impl Renderer {
     /// the given target `format`. Called once per render target.
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("trcc-shader"),
+            label: Some("diogenes-shader"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
 
         let res_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("trcc-res"),
+            label: Some("diogenes-res"),
             size: std::mem::size_of::<ResUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
 
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("trcc-res-layout"),
+            label: Some("diogenes-res-layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX,
@@ -104,7 +104,7 @@ impl Renderer {
         });
 
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("trcc-res-bind-group"),
+            label: Some("diogenes-res-bind-group"),
             layout: &bind_group_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
@@ -113,7 +113,7 @@ impl Renderer {
         });
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("trcc-pipeline-layout"),
+            label: Some("diogenes-pipeline-layout"),
             bind_group_layouts: &[&bind_group_layout],
             push_constant_ranges: &[],
         });
@@ -138,7 +138,7 @@ impl Renderer {
         }];
 
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("trcc-pipeline"),
+            label: Some("diogenes-pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -199,21 +199,21 @@ impl Renderer {
         // one fresh vertex buffer per frame and command list (MVP: no pooling)
         let fill_buffer = (!fills.is_empty()).then(|| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("trcc-fill-verts"),
+                label: Some("diogenes-fill-verts"),
                 contents: bytemuck::cast_slice(fills),
                 usage: wgpu::BufferUsages::VERTEX,
             })
         });
         let stroke_buffer = (!strokes.is_empty()).then(|| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("trcc-stroke-verts"),
+                label: Some("diogenes-stroke-verts"),
                 contents: bytemuck::cast_slice(strokes),
                 usage: wgpu::BufferUsages::VERTEX,
             })
         });
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("trcc-pass"),
+            label: Some("diogenes-pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view,
                 resolve_target: None,

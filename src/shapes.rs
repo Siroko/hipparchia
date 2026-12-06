@@ -64,6 +64,12 @@ impl Context {
         }
     }
 
+    /// Draw a circle centered at (x, y) with diameter `d`
+    /// (shorthand for `ellipse(x, y, d, d)`).
+    pub fn circle(&mut self, x: f32, y: f32, d: f32) {
+        self.ellipse(x, y, d, d);
+    }
+
     /// Draw an ellipse centered at (x, y) with size (w, h). Approximated by a
     /// 64-segment triangle fan (fill) or stroked segments via `line`; every
     /// point is transformed by the current matrix.
@@ -129,6 +135,20 @@ mod tests {
     }
 
     #[test]
+    fn zoom_does_not_affect_geometry() {
+        // zoom only scales the preview window; canvas coordinates stay as-is
+        let mut ctx = Context::new(128, 128);
+        ctx.zoom(2.0);
+        ctx.stroke_weight(2.0);
+        ctx.line(0.0, 0.0, 10.0, 0.0);
+        let (_, _, strokes) = ctx.take_commands();
+        let ys: Vec<f32> = strokes.iter().map(|v| v.pos[1]).collect();
+        let xs: Vec<f32> = strokes.iter().map(|v| v.pos[0]).collect();
+        assert!(ys.contains(&-1.0) && ys.contains(&1.0));
+        assert!(xs.contains(&0.0) && xs.contains(&10.0));
+    }
+
+    #[test]
     fn zero_weight_draws_no_stroke() {
         let mut ctx = Context::new(128, 128);
         ctx.stroke_weight(0.0);
@@ -145,5 +165,17 @@ mod tests {
         let (_, fills, strokes) = ctx.take_commands();
         assert!(fills.is_empty());
         assert_eq!(strokes.len(), 64 * 6); // one quad (6 vertices) per segment
+    }
+
+    #[test]
+    fn circle_is_a_filled_ellipse_fan() {
+        let mut ctx = Context::new(128, 128);
+        ctx.no_stroke();
+        ctx.circle(64.0, 64.0, 40.0);
+        let (_, fills, strokes) = ctx.take_commands();
+        assert_eq!(fills.len(), 64 * 3); // one triangle per segment
+        assert!(strokes.is_empty());
+        // fan center is the circle center
+        assert_eq!(fills[0].pos, [64.0, 64.0]);
     }
 }

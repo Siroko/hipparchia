@@ -2,7 +2,7 @@
 //! Run with: cargo run --example save_gif
 //! Writes sketch.gif (90 frames at 30 fps = 3 s) into the working directory.
 
-use trcc::prelude::*;
+use diogenes::prelude::*;
 
 struct SaveGif;
 
@@ -22,9 +22,14 @@ impl Sketch for SaveGif {
         ctx.fill(100);
         ctx.stroke(127);
         ctx.rect(x, 44.0, 16.0, 16.0);
+
+        // stop the sketch once the GIF recording is finished
+        if ctx.frame_count > 1 && !ctx.is_recording_gif() {
+            ctx.exit();
+        }
     }
 }
 
 fn main() {
-    trcc::run(SaveGif);
+    diogenes::run(SaveGif);
 }

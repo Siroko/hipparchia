@@ -5,6 +5,15 @@
 use crate::context::Context;
 use crate::GRAY_LEVELS;
 
+/// Stroke cap style for `line`. Only [`StrokeCap::Rect`] exists: lines are
+/// rendered as quads that end exactly at their endpoints (butt cap), which is
+/// what Processing's `strokeCap(RECT)` means.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StrokeCap {
+    /// Butt cap — the line ends exactly at the endpoint (the only style).
+    Rect,
+}
+
 /// Map a gray level (0..=127, clamped) to a linear RGBA intensity in [0, 1].
 pub(crate) fn gray_color(level: u8) -> [f32; 4] {
     let v = gray_f64(level) as f32;
@@ -44,6 +53,11 @@ impl Context {
     pub fn stroke_weight(&mut self, w: f32) {
         self.stroke_weight = w.max(0.0);
     }
+
+    /// Set the stroke cap. Only [`StrokeCap::Rect`] is supported (and is the
+    /// default behavior of `line`), so this is accepted for sketch
+    /// compatibility and currently has no further effect.
+    pub fn stroke_cap(&mut self, _cap: StrokeCap) {}
 
     /// Disable stroking.
     pub fn no_stroke(&mut self) {

@@ -1,11 +1,12 @@
 [package]
-name = "trcc"
+name = "diogenes"
 version = "0.1.0"
 edition = "2021"
-description = "TRCC core - creative coding framework (Rust/WebGPU)"
+description = "Diogenes - creative coding framework (Rust/WebGPU, GIF-only, 128x128 max, 128 gray levels)"
 
 [dependencies]
 wgpu = "=25.0.2"
+winit = { version = "=0.30.13", default-features = false, features = ["x11", "rwh_06"] }
 pollster = "1"
 bytemuck = { version = "1", features = ["derive"] }
 gif = "0.14.2"

@@ -1,14 +1,17 @@
-//! TRCC core — creative coding framework in Rust with WebGPU rendering.
+//! **Diogenes** — creative coding framework in Rust with WebGPU rendering.
 //!
-//! TRCC renders **GIFs only** (headless, no window). The canvas is at most
-//! [`MAX_SIZE`] x [`MAX_SIZE`] pixels and everything is drawn in **128 gray
-//! levels** (0 = black, 127 = white) — no color.
+//! Ground rules: the canvas is at most [`MAX_SIZE`] x [`MAX_SIZE`] pixels and
+//! everything is drawn in **128 gray levels** (0 = black, 127 = white) — no
+//! color. [`run`] always opens a sketch **window** showing the live canvas;
+//! [`Context::zoom`] scales that window (preview only). If the sketch calls
+//! [`Context::save_gif`] in `setup`, an animated GIF is exported in parallel
+//! at the unscaled canvas size.
 //!
 //! A sketch implements [`Sketch`] (`setup` + `draw`) and is started with
-//! [`run`], which records the animation as `sketch.gif`:
+//! [`run`]:
 //!
 //! ```no_run
-//! use trcc::{Context, Sketch};
+//! use diogenes::{Context, Sketch};
 //!
 //! struct Rectangle;
 //!
@@ -30,31 +33,57 @@
 //! }
 //!
 //! fn main() {
-//!     trcc::run(Rectangle);
+//!     diogenes::run(Rectangle);
 //! }
 //! ```
 //!
 //! The `Context` API is split by category into private modules: `color`
-//! (gray levels, fill/stroke state), `shapes` (line/rect/ellipse), `transform`
-//! (matrix stack), `gif` (GIF recording), `context` (canvas state). Math
-//! helpers (`sin`/`cos`/`tan`/`map`) live in `math` and are re-exported here
-//! and in [`prelude`].
+//! (gray levels, fill/stroke state), `shapes` (line/rect/ellipse/circle),
+//! `transform` (matrix stack), `gif` (GIF recording), `context` (canvas
+//! state). Free helpers live in `math` (`sin`/`cos`/`tan`/`map`) and `random`
+//! (`random_unit`/`random_max`/`random_range`) and are re-exported here and in
+//! [`prelude`].
 
+mod app;
 mod color;
 mod context;
+mod dither;
 mod gif;
 mod math;
+mod random;
 mod renderer;
 mod shapes;
 mod transform;
 
+pub use color::StrokeCap;
 pub use context::Context;
+pub use dither::DitherAlgorithm;
 pub use math::{cos, map, sin, tan};
+pub use random::{random_max, random_range, random_unit};
 
-/// Convenience import for sketches: `use trcc::prelude::*;`
+/// Convenience import for sketches: `use diogenes::prelude::*;`
 pub mod prelude {
+    pub use crate::color::StrokeCap;
+    pub use crate::dither::DitherAlgorithm;
     pub use crate::math::{cos, map, sin, tan};
+    pub use crate::random::{random_max, random_range, random_unit};
     pub use crate::{Context, Sketch, GRAY_LEVELS, MAX_SIZE};
+}
+
+/// Derive a snake_case sketch name from the type name — for examples this is
+/// the binary/module name (e.g. `random_lines::RandomLines` -> `random_lines`).
+/// Used to name exported GIFs (`<name>-1.gif`, `<name>-2.gif`, ...).
+pub(crate) fn sketch_name<S: 'static>() -> String {
+    let full = std::any::type_name::<S>();
+    let first = full.split("::").next().unwrap_or(full);
+    let mut out = String::new();
+    for (i, ch) in first.chars().enumerate() {
+        if ch.is_uppercase() && i > 0 {
+            out.push('_');
+        }
+        out.push(ch.to_ascii_lowercase());
+    }
+    out
 }
 
 /// Maximum canvas width and height in pixels.
@@ -69,16 +98,18 @@ pub trait Sketch {
     fn draw(&mut self, _ctx: &mut Context) {}
 }
 
-/// Run the sketch headless and record it as `sketch.gif` (30 fps, 120 frames
-/// unless the sketch calls [`Context::save_gif`] in `setup`).
+/// Run the sketch in a window (always). The window shows the canvas scaled by
+/// [`Context::zoom`]; if the sketch called [`Context::save_gif`] in `setup`,
+/// the GIF is recorded in parallel at the canvas size (max [`MAX_SIZE`]).
 pub fn run<S: Sketch + 'static>(sketch: S) {
-    run_with(sketch, "sketch.gif", 30, 120).expect("trcc::run failed");
+    app::run_window(sketch);
 }
 
-/// Run the sketch headless and record it as an animated GIF. If the sketch
-/// calls [`Context::save_gif_to`] in `setup`, that configuration wins over
-/// the `default_*` arguments.
-pub fn run_with<S: Sketch + 'static>(
+/// Run the sketch **headless** (no window) and record it as an animated GIF —
+/// for CI/tests/export-only runs. If the sketch calls [`Context::save_gif_to`]
+/// in `setup`, that configuration wins over the `default_*` arguments;
+/// otherwise `default_path`/`default_fps`/`default_frames` are used.
+pub fn run_headless<S: Sketch + 'static>(
     mut sketch: S,
     default_path: &str,
     default_fps: u16,
@@ -87,11 +118,11 @@ pub fn run_with<S: Sketch + 'static>(
     let (device, queue) = renderer::create_device()?;
 
     let mut ctx = Context::new(MAX_SIZE, MAX_SIZE);
+    ctx.sketch_name = sketch_name::<S>();
     sketch.setup(&mut ctx);
     // apply a size requested in setup (already clamped by `size()`)
     if let Some((w, h)) = ctx.take_pending_size() {
-        ctx.width = w.min(MAX_SIZE);
-        ctx.height = h.min(MAX_SIZE);
+        ctx.set_canvas(w, h);
     }
     // if the sketch did not start a recording in setup, use the defaults
     if !ctx.is_recording_gif() {
@@ -99,6 +130,9 @@ pub fn run_with<S: Sketch + 'static>(
             .map_err(|e| e.to_string())?;
     }
 
+    // rendering/export always happens at the canvas size (max MAX_SIZE),
+    // never at the zoomed view size
+    let (cw, ch) = ctx.canvas;
     let renderer = renderer::Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
     loop {
         // one frame: count up, let the sketch record geometry, render offscreen,
@@ -106,22 +140,57 @@ pub fn run_with<S: Sketch + 'static>(
         ctx.frame_count += 1;
         sketch.draw(&mut ctx);
         let (clear, fills, strokes) = ctx.take_commands();
-        let rgba = renderer::render_to_rgba(
-            &device,
-            &queue,
-            &renderer,
-            (ctx.width, ctx.height),
-            clear,
-            &fills,
-            &strokes,
-        )?;
+        let mut rgba = renderer::render_to_rgba(&device, &queue, &renderer, (cw, ch), clear, &fills, &strokes)?;
+        // post-process dithering (if enabled) before the frame is recorded
+        if let Some((algo, colors)) = ctx.dither {
+            dither::apply(&mut rgba, cw, ch, algo, colors);
+        }
         let path = ctx.gif_path().unwrap_or_default();
-        if ctx.record_gif_frame(ctx.width, ctx.height, &rgba) {
-            println!(
-                "GIF saved: {path} ({}x{}, {} frames)",
-                ctx.width, ctx.height, ctx.frame_count
-            );
+        if ctx.record_gif_frame(cw, ch, &rgba) {
+            println!("GIF saved: {path} ({cw}x{ch}, {} frames)", ctx.frame_count);
             return Ok(());
         }
+        if ctx.should_exit {
+            break;
+        }
+    }
+    // early exit via ctx.exit(): finalize a still-running recording (the
+    // encoder is dropped with the context and writes the GIF trailer)
+    if ctx.is_recording_gif() {
+        let path = ctx.gif_path().unwrap_or_default();
+        println!("GIF saved (exit after {} frames): {path}", ctx.frame_count);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TinySketch;
+
+    impl Sketch for TinySketch {
+        fn setup(&mut self, ctx: &mut Context) {
+            ctx.size(64, 32); // clamped fine, under MAX_SIZE
+        }
+        fn draw(&mut self, ctx: &mut Context) {
+            ctx.background(12);
+            ctx.no_stroke();
+            ctx.fill(100);
+            ctx.rect(10.0, 10.0, 20.0, 10.0);
+        }
+    }
+
+    #[test]
+    fn headless_run_records_gif() {
+        let dir = std::env::temp_dir().join(format!("diogenes-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("test.gif");
+        // no save_gif in setup -> run_headless defaults are used
+        run_headless(TinySketch, path.to_str().unwrap(), 10, 3).expect("headless run failed");
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(&bytes[0..6], b"GIF89a"); // GIF magic
+        assert!(bytes.len() > 100);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

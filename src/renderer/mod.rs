@@ -5,11 +5,13 @@
 //! vertex shader via a resolution uniform. Fills and strokes are both emitted
 //! as triangles — strokes as quads around each segment (see `crate::shapes`).
 
+mod blit;
 mod pipeline;
 mod readback;
 
+pub(crate) use blit::Blit;
 pub(crate) use pipeline::{Renderer, Vertex};
-pub(crate) use readback::render_to_rgba;
+pub(crate) use readback::{Offscreen, render_to_rgba};
 
 /// Create a headless WebGPU device/queue (no surface). Falls back to a
 /// software adapter (e.g. Lavapipe) when no GPU is available.
@@ -33,7 +35,7 @@ pub(crate) fn create_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
     .map_err(|e| format!("no wgpu adapter available: {e}"))?;
 
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("trcc-device"),
+        label: Some("diogenes-device"),
         required_features: wgpu::Features::empty(),
         required_limits: wgpu::Limits::default(),
         memory_hints: wgpu::MemoryHints::default(),

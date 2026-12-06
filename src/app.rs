@@ -1,0 +1,266 @@
+//! Sketch window: opens a winit window that shows the live sketch. The window
+//! displays the canvas (at most 128x128) scaled by `zoom` via a pixelated blit;
+//! if the sketch called `save_gif` in `setup`, the GIF is recorded in parallel
+//! at the unscaled canvas size.
+
+use std::sync::Arc;
+
+use winit::application::ApplicationHandler;
+use winit::dpi::PhysicalSize;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::window::{Window, WindowId};
+
+use crate::renderer::{Blit, Offscreen, Renderer};
+use crate::{Context, Sketch, MAX_SIZE};
+
+/// Run the sketch in a window. The window stays open until closed; if the
+/// sketch called `save_gif`/`save_gif_to` in `setup`, the GIF is written in
+/// parallel (at the canvas size, unaffected by `zoom`).
+pub fn run_window<S: Sketch + 'static>(mut sketch: S) {
+    let event_loop = EventLoop::builder()
+        .build()
+        .expect("failed to build event loop");
+    event_loop.set_control_flow(ControlFlow::Poll);
+
+    // setup runs before the window exists, so size()/zoom()/save_gif() apply
+    let mut ctx = Context::new(MAX_SIZE, MAX_SIZE);
+    ctx.sketch_name = crate::sketch_name::<S>();
+    sketch.setup(&mut ctx);
+    if let Some((w, h)) = ctx.take_pending_size() {
+        ctx.set_canvas(w, h);
+    }
+
+    let mut app = App {
+        sketch,
+        ctx,
+        window: None,
+        surface: None,
+        device: None,
+        queue: None,
+        config: None,
+        scene: None,
+        blit: None,
+        offscreen: None,
+    };
+    event_loop.run_app(&mut app).expect("event loop error");
+}
+
+struct App<S: Sketch> {
+    sketch: S,
+    ctx: Context,
+    window: Option<Arc<Window>>,
+    surface: Option<wgpu::Surface<'static>>,
+    device: Option<wgpu::Device>,
+    queue: Option<wgpu::Queue>,
+    config: Option<wgpu::SurfaceConfiguration>,
+    /// scene pipeline, rendering at the canvas size into the offscreen target
+    scene: Option<Renderer>,
+    /// blit pipeline, scaling the offscreen target onto the window surface
+    blit: Option<Blit>,
+    offscreen: Option<Offscreen>,
+}
+
+impl<S: Sketch> App<S> {
+    fn init_gpu(&mut self, event_loop: &ActiveEventLoop) {
+        // window size = canvas * zoom (zoom only affects the preview)
+        let (ww, wh) = self.ctx.window_size();
+        let window = event_loop
+            .create_window(
+                Window::default_attributes()
+                    .with_title("Diogenes")
+                    .with_inner_size(PhysicalSize::new(ww, wh))
+                    .with_resizable(false),
+            )
+            .expect("failed to create window");
+        let window = Arc::new(window);
+
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let surface = instance
+            .create_surface(window.clone())
+            .expect("failed to create surface");
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+        }))
+        .expect("no suitable GPU adapter found");
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("diogenes-device"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::default(),
+            memory_hints: wgpu::MemoryHints::default(),
+            trace: wgpu::Trace::Off,
+        }))
+        .expect("failed to create device");
+
+        let caps = surface.get_capabilities(&adapter);
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| !f.is_srgb())
+            .unwrap_or(caps.formats[0]);
+        let size = window.inner_size();
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width: size.width.max(1),
+            height: size.height.max(1),
+            present_mode: wgpu::PresentMode::Fifo,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: caps.alpha_modes[0],
+            view_formats: vec![],
+        };
+        surface.configure(&device, &config);
+
+        self.scene = Some(Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm));
+        self.blit = Some(Blit::new(&device, format));
+        self.offscreen = Some(Offscreen::new(&device, self.ctx.canvas));
+        self.config = Some(config);
+        self.queue = Some(queue);
+        self.device = Some(device);
+        self.surface = Some(surface);
+        self.window = Some(window);
+    }
+
+    fn render_frame(&mut self) {
+        let (Some(window), Some(surface), Some(device), Some(queue), Some(config), Some(scene), Some(blit), Some(offscreen)) = (
+            &self.window,
+            &self.surface,
+            &self.device,
+            &self.queue,
+            &self.config,
+            &self.scene,
+            &self.blit,
+            &self.offscreen,
+        ) else {
+            return;
+        };
+
+        // one frame: count up, let the sketch record geometry
+        self.ctx.frame_count += 1;
+        self.sketch.draw(&mut self.ctx);
+        let (clear, fills, strokes) = self.ctx.take_commands();
+        let (cw, ch) = self.ctx.canvas;
+        let recording = self.ctx.is_recording_gif();
+
+        let frame = match surface.get_current_texture() {
+            Ok(frame) => frame,
+            Err(_) => {
+                // surface lost (e.g. during resize): reconfigure, retry next frame
+                surface.configure(device, config);
+                window.request_redraw();
+                return;
+            }
+        };
+        let surface_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let dither_cfg = self.ctx.dither;
+
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("diogenes-frame-encoder"),
+        });
+        // 1) scene at canvas size into the offscreen target (this is what the
+        //    GIF records — unaffected by zoom)
+        scene.render(device, queue, &mut encoder, &offscreen.view, (cw, ch), clear, &fills, &strokes);
+
+        if let Some((algo, colors)) = dither_cfg {
+            // dithering is post-processing: scene + readback copy first, dither
+            // the pixels on the CPU, write them back into the canvas texture,
+            // then blit (window) — GIF records the same dithered buffer
+            offscreen.encode_copy(&mut encoder);
+            queue.submit([encoder.finish()]);
+
+            let mut rgba = match offscreen.map_readback(device) {
+                Ok(pixels) => pixels,
+                Err(e) => {
+                    eprintln!("dither: readback failed: {e}");
+                    frame.present();
+                    window.request_redraw();
+                    return;
+                }
+            };
+            crate::dither::apply(&mut rgba, cw, ch, algo, colors);
+
+            // write back into the canvas texture (rows padded to 256 bytes)
+            let bpr = offscreen.bytes_per_row as usize;
+            let mut padded = vec![0u8; bpr * ch as usize];
+            for y in 0..ch as usize {
+                padded[y * bpr..y * bpr + cw as usize * 4]
+                    .copy_from_slice(&rgba[y * cw as usize * 4..(y + 1) * cw as usize * 4]);
+            }
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &offscreen.texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &padded,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(offscreen.bytes_per_row),
+                    rows_per_image: Some(ch),
+                },
+                wgpu::Extent3d { width: cw, height: ch, depth_or_array_layers: 1 },
+            );
+
+            if recording {
+                let path = self.ctx.gif_path().unwrap_or_default();
+                if self.ctx.record_gif_frame(cw, ch, &rgba) {
+                    println!("GIF saved: {path} ({cw}x{ch}, {} frames)", self.ctx.frame_count);
+                }
+            }
+
+            let mut blit_encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("diogenes-blit-encoder"),
+            });
+            blit.render(device, &mut blit_encoder, &offscreen.view, &surface_view);
+            queue.submit([blit_encoder.finish()]);
+        } else {
+            // no dithering: copy (if recording) and blit in one submit
+            if recording {
+                offscreen.encode_copy(&mut encoder);
+            }
+            blit.render(device, &mut encoder, &offscreen.view, &surface_view);
+            queue.submit([encoder.finish()]);
+
+            if recording {
+                match offscreen.map_readback(device) {
+                    Ok(rgba) => {
+                        let path = self.ctx.gif_path().unwrap_or_default();
+                        if self.ctx.record_gif_frame(cw, ch, &rgba) {
+                            println!("GIF saved: {path} ({cw}x{ch}, {} frames)", self.ctx.frame_count);
+                        }
+                    }
+                    Err(e) => eprintln!("save_gif: readback failed: {e}"),
+                }
+            }
+        }
+
+        frame.present();
+        window.request_redraw();
+    }
+}
+
+impl<S: Sketch> ApplicationHandler for App<S> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_none() {
+            self.init_gpu(event_loop);
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::RedrawRequested => {
+                self.render_frame();
+                if self.ctx.should_exit {
+                    event_loop.exit();
+                }
+            }
+            _ => {}
+        }
+    }
+}

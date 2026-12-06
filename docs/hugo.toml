@@ -1,7 +1,7 @@
 baseURL = "/"
 locale = "en"
-title = "TRCC Core"
-description = "Documentation of the TRCC Core creative coding framework (Rust/WebGPU, GIF-only, 128 gray levels)"
+title = "Diogenes"
+description = "Documentation of the Diogenes creative coding framework (Rust/WebGPU, GIF-only, 128 gray levels)"
 disableKinds = ["taxonomy", "term"]
 
 [markup]
@@ -18,10 +18,14 @@ disableKinds = ["taxonomy", "term"]
   url = "/getting-started/"
   weight = 2
 [[menu.main]]
-  name = "API Reference"
-  url = "/api-reference/"
+  name = "API"
+  url = "/api/"
   weight = 3
+[[menu.main]]
+  name = "Limits"
+  url = "/limits/"
+  weight = 4
 [[menu.main]]
   name = "Examples"
   url = "/examples/"
-  weight = 4
+  weight = 5

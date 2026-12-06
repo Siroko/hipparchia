@@ -2,7 +2,7 @@
 //! Run with: cargo run --example transform
 //! Writes sketch.gif (128x128, 90 frames at 30 fps).
 
-use trcc::{Context, Sketch};
+use diogenes::{Context, Sketch};
 
 struct Transform;
 
@@ -34,5 +34,5 @@ impl Sketch for Transform {
 }
 
 fn main() {
-    trcc::run(Transform);
+    diogenes::run(Transform);
 }

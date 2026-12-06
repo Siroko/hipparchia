@@ -16,18 +16,11 @@
       <a href="{{ .URL }}"{{ if eq $.RelPermalink .URL }} class="active"{{ end }}>{{ .Name }}</a>
       {{- end }}
     </nav>
-    {{- if .TableOfContents }}
-    <div class="toc">
-      <div class="toc-title">On this page</div>
-      {{ .TableOfContents }}
-    </div>
-    {{- end }}
   </aside>
   <div class="content">
     <main>
       {{- block "main" . }}{{ end }}
     </main>
-    <footer>{{ .Site.Title }} &mdash; Creative Coding Framework</footer>
   </div>
 </body>
 </html>

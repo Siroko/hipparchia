@@ -1,14 +1,16 @@
 //! Sketch: draws a rectangle, recorded as an animated GIF (sketch.gif).
 //! Run with: cargo run --example rectangle
 
-use trcc::{Context, Sketch};
+use diogenes::{Context, Sketch};
 
 struct Rectangle;
 
 impl Sketch for Rectangle {
     fn setup(&mut self, ctx: &mut Context) {
         ctx.size(128, 128);
-        // no save_gif here: trcc::run uses its defaults (sketch.gif, 30 fps, 120 frames)
+        ctx.zoom(4.0); // preview window: 512x512 (GIF export would stay 128x128)
+        // no save_gif here: diogenes::run just shows the window;
+        // add ctx.save_gif(30, 120) in setup to also export sketch.gif
     }
 
     fn draw(&mut self, ctx: &mut Context) {
@@ -22,5 +24,5 @@ impl Sketch for Rectangle {
 }
 
 fn main() {
-    trcc::run(Rectangle);
+    diogenes::run(Rectangle);
 }
