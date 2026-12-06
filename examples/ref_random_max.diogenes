@@ -1,0 +1,18 @@
+//! Demo for `random_max`: a circle at a random position in [0, high) each frame.
+//! Run: cargo run --example ref_random_max -> ref_random_max-1.gif (128x128, 30 frames @ 15 fps)
+use diogenes::prelude::*;
+struct RefRandomMax;
+impl Sketch for RefRandomMax {
+    fn setup(&mut self, d: &mut Context) {
+        d.size(128, 128);
+        d.dur(30);
+        d.save_gif(15, 30);
+    }
+    fn draw(&mut self, d: &mut Context) {
+        d.background(120);
+        d.no_stroke();
+        d.fill(0);
+        d.circle(random_max(d.width as f32), random_max(d.height as f32), 24.0);
+    }
+}
+fn main() { diogenes::run(RefRandomMax); }

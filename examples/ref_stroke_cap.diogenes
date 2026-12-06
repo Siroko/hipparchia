@@ -1,0 +1,21 @@
+//! Demo for `stroke_cap`: only StrokeCap::Rect (butt cap) exists - the line
+//! ends exactly at its endpoints.
+//! Run: cargo run --example ref_stroke_cap -> ref_stroke_cap-1.gif (128x128, 30 frames @ 15 fps)
+use diogenes::prelude::*;
+struct RefStrokeCap;
+impl Sketch for RefStrokeCap {
+    fn setup(&mut self, d: &mut Context) {
+        d.size(128, 128);
+        d.dur(30);
+        d.save_gif(15, 30);
+    }
+    fn draw(&mut self, d: &mut Context) {
+        d.background(120);
+        d.stroke(0);
+        d.stroke_weight(16.0);
+        d.stroke_cap(StrokeCap::Rect); // the only cap style
+        let end = 30.0 + d.frame_count as f32 * 2.0;
+        d.line(24.0, 64.0, end.min(104.0), 64.0); // butt cap: no overshoot
+    }
+}
+fn main() { diogenes::run(RefStrokeCap); }

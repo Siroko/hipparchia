@@ -8,23 +8,60 @@ A sketch implements `setup()` and `draw()`; `diogenes::run()` always opens a
 **sketch window** showing the live canvas. If the sketch calls `save_gif(...)`
 in `setup`, an animated GIF is exported in parallel.
 
-Ground rules:
+## Limits
 
-- The canvas (and any exported GIF) is at most **128 x 128** pixels (`diogenes::MAX_SIZE`)
-- **128 gray levels** (0 = black, 127 = white), no color (`diogenes::GRAY_LEVELS`)
-- `ctx.zoom(factor)` in `setup` scales the preview **window** (`canvas * factor`,
-  pixelated) — it never changes the canvas or the exported GIF size
+These are deliberate design constraints of the framework, not bugs:
+
+### Size
+
+- Canvas and exported GIF are at most **128 x 128 px** (`diogenes::MAX_SIZE`).
+  `size(w, h)` is clamped to that.
+- `d.zoom(factor)` only scales the preview **window** (`canvas * factor`,
+  pixelated). It never changes the canvas or the GIF size.
+
+### Color
+
+- **128 gray levels** only: 0 (black) ..= 127 (white), via
+  `diogenes::GRAY_LEVELS`. There is no color API — `fill`/`stroke`/`background`
+  take a single `u8` gray level (values > 127 are clamped).
+- Gray level `g` is rendered as intensity `g / 127`.
+- `dither(algorithm, colors)` post-processes each frame and quantizes the
+  canvas to `colors` gray levels (clamped to **2..=16**).
+
+### Output
+
+- The sketch **window** (WebGPU surface) is always shown by `diogenes::run()`;
+  a display is required for `run`. Use `diogenes::run_headless(...)` for
+  display-less environments (also used by the automated tests).
+- **GIF export only** — there is no PNG/frame-sequence output. `save_gif(fps,
+  frames)` names the file after the sketch with a running suffix
+  (`<sketch>-1.gif`, `<sketch>-2.gif`, ...); `save_gif_to(path, ...)` uses an
+  explicit path.
+- A sketch runs until the window is closed, `d.exit()` is called, or the
+  length set with `dur(frames)` in setup is reached.
+
+### Rendering / geometry
+
+- Strokes are filled quads around each segment with butt caps
+  (`StrokeCap::Rect` is the only cap). Stroke width is in **canvas px** and is
+  not affected by `scale()` transforms.
+- `ellipse`/`circle` are approximated with 64 segments.
+- `rect_mode`/`ellipse_mode` follow Processing (`Corner`/`Corners`/`Center`/
+  `Radius`); `push`/`pop` save only the transform matrix, not the modes.
+- Vertex buffers are recreated per frame (MVP: fine for 128x128, not for
+  high-load scenes).
 
 ## Quickstart
 
 ```bash
 cargo run --example rectangle    # opens the sketch window (zoom 4 -> 512x512)
-cargo run --example save_gif     # window + window + writes save_gif-1.gif (128x128, 90 frames @ 30 fps)
+cargo run --example save_gif     # window + writes save_gif-1.gif (128x128, 90 frames @ 30 fps)
 cargo run --example random_lines # window 900x900 via zoom, GIF stays 128x128
 ```
 
 ## Contents
 
 - [Getting Started](/getting-started/)
-- [API](/api/)
+- [Development](/development/)
+- [Reference](/reference/)
 - [Examples](/examples/)

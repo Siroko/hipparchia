@@ -147,10 +147,10 @@ mod tests {
 
     #[test]
     fn colors_are_clamped_to_2_16() {
-        let mut ctx = Context::new(128, 128);
-        ctx.dither(DitherAlgorithm::Floyd, 200);
-        assert_eq!(ctx.dither, Some((DitherAlgorithm::Floyd, 16)));
-        ctx.dither(DitherAlgorithm::Bayer, 1);
-        assert_eq!(ctx.dither, Some((DitherAlgorithm::Bayer, 2)));
+        let mut d = Context::new(128, 128);
+        d.dither(DitherAlgorithm::Floyd, 200);
+        assert_eq!(d.dither, Some((DitherAlgorithm::Floyd, 16)));
+        d.dither(DitherAlgorithm::Bayer, 1);
+        assert_eq!(d.dither, Some((DitherAlgorithm::Bayer, 2)));
     }
 }

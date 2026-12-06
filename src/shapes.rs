@@ -36,9 +36,13 @@ impl Context {
         self.strokes.extend_from_slice(&quad);
     }
 
-    /// Draw a rectangle with top-left corner at (x, y). Under a rotation the
-    /// four corners are transformed individually, so the rect becomes a quad.
+    /// Draw a rectangle. How `(x, y, w, h)` are interpreted depends on the
+    /// current [`RectMode`](crate::RectMode) set via `rect_mode()` — default
+    /// `Corner`: top-left corner at `(x, y)`. Under a rotation the four
+    /// corners are transformed individually, so the rect becomes a quad.
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        // normalize the mode-dependent arguments to top-left corner + size
+        let (x, y, w, h) = crate::modes::rect_params(self.rect_mode, x, y, w, h);
         let (x2, y2) = (x + w, y + h);
         if self.do_fill {
             let c = self.fill;
@@ -64,18 +68,29 @@ impl Context {
         }
     }
 
-    /// Draw a circle centered at (x, y) with diameter `d`
-    /// (shorthand for `ellipse(x, y, d, d)`).
+    /// Draw a square with side length `extent`. The `(x, y)` anchor is
+    /// interpreted like `rect(x, y, extent, extent)` under the current
+    /// [`RectMode`](crate::RectMode).
+    pub fn square(&mut self, x: f32, y: f32, extent: f32) {
+        self.rect(x, y, extent, extent);
+    }
+
+    /// Draw a circle with diameter `d` (shorthand for `ellipse(x, y, d, d)`).
+    /// The anchor is interpreted under the current
+    /// [`EllipseMode`](crate::EllipseMode).
     pub fn circle(&mut self, x: f32, y: f32, d: f32) {
         self.ellipse(x, y, d, d);
     }
 
-    /// Draw an ellipse centered at (x, y) with size (w, h). Approximated by a
-    /// 64-segment triangle fan (fill) or stroked segments via `line`; every
-    /// point is transformed by the current matrix.
+    /// Draw an ellipse. How `(x, y, w, h)` are interpreted depends on the
+    /// current [`EllipseMode`](crate::EllipseMode) set via `ellipse_mode()` —
+    /// default `Center`: `(x, y)` is the center, `w`/`h` the diameters.
+    /// Approximated by a 64-segment triangle fan (fill) or stroked segments
+    /// via `line`; every point is transformed by the current matrix.
     pub fn ellipse(&mut self, x: f32, y: f32, w: f32, h: f32) {
         const SEGMENTS: u32 = 64;
-        let (rx, ry) = (w / 2.0, h / 2.0);
+        // normalize the mode-dependent arguments to center + radii
+        let (x, y, rx, ry) = crate::modes::ellipse_params(self.ellipse_mode, x, y, w, h);
         // local (untransformed) point on the ellipse rim at angle t
         let rim = |t: f32| (x + t.cos() * rx, y + t.sin() * ry);
         let m = *self.matrices.last().expect("matrix stack empty");
@@ -110,10 +125,10 @@ mod tests {
 
     #[test]
     fn rect_vertices_use_current_transform() {
-        let mut ctx = Context::new(128, 128);
-        ctx.translate(10.0, 20.0);
-        ctx.rect(0.0, 0.0, 5.0, 5.0);
-        let (clear, fills, strokes) = ctx.take_commands();
+        let mut d = Context::new(128, 128);
+        d.translate(10.0, 20.0);
+        d.rect(0.0, 0.0, 5.0, 5.0);
+        let (clear, fills, strokes) = d.take_commands();
         assert_eq!(clear, wgpu::Color::WHITE);
         assert_eq!(fills.len(), 6);
         assert_eq!(fills[0].pos, [10.0, 20.0]);
@@ -123,10 +138,10 @@ mod tests {
 
     #[test]
     fn line_becomes_weighted_quad() {
-        let mut ctx = Context::new(128, 128);
-        ctx.stroke_weight(2.0);
-        ctx.line(0.0, 0.0, 10.0, 0.0);
-        let (_, _, strokes) = ctx.take_commands();
+        let mut d = Context::new(128, 128);
+        d.stroke_weight(2.0);
+        d.line(0.0, 0.0, 10.0, 0.0);
+        let (_, _, strokes) = d.take_commands();
         assert_eq!(strokes.len(), 6);
         let ys: Vec<f32> = strokes.iter().map(|v| v.pos[1]).collect();
         let xs: Vec<f32> = strokes.iter().map(|v| v.pos[0]).collect();
@@ -137,11 +152,11 @@ mod tests {
     #[test]
     fn zoom_does_not_affect_geometry() {
         // zoom only scales the preview window; canvas coordinates stay as-is
-        let mut ctx = Context::new(128, 128);
-        ctx.zoom(2.0);
-        ctx.stroke_weight(2.0);
-        ctx.line(0.0, 0.0, 10.0, 0.0);
-        let (_, _, strokes) = ctx.take_commands();
+        let mut d = Context::new(128, 128);
+        d.zoom(2.0);
+        d.stroke_weight(2.0);
+        d.line(0.0, 0.0, 10.0, 0.0);
+        let (_, _, strokes) = d.take_commands();
         let ys: Vec<f32> = strokes.iter().map(|v| v.pos[1]).collect();
         let xs: Vec<f32> = strokes.iter().map(|v| v.pos[0]).collect();
         assert!(ys.contains(&-1.0) && ys.contains(&1.0));
@@ -150,29 +165,29 @@ mod tests {
 
     #[test]
     fn zero_weight_draws_no_stroke() {
-        let mut ctx = Context::new(128, 128);
-        ctx.stroke_weight(0.0);
-        ctx.line(0.0, 0.0, 10.0, 10.0);
-        let (_, _, strokes) = ctx.take_commands();
+        let mut d = Context::new(128, 128);
+        d.stroke_weight(0.0);
+        d.line(0.0, 0.0, 10.0, 10.0);
+        let (_, _, strokes) = d.take_commands();
         assert!(strokes.is_empty());
     }
 
     #[test]
     fn ellipse_stroke_is_weighted_quads() {
-        let mut ctx = Context::new(128, 128);
-        ctx.no_fill();
-        ctx.ellipse(64.0, 64.0, 40.0, 20.0);
-        let (_, fills, strokes) = ctx.take_commands();
+        let mut d = Context::new(128, 128);
+        d.no_fill();
+        d.ellipse(64.0, 64.0, 40.0, 20.0);
+        let (_, fills, strokes) = d.take_commands();
         assert!(fills.is_empty());
         assert_eq!(strokes.len(), 64 * 6); // one quad (6 vertices) per segment
     }
 
     #[test]
     fn circle_is_a_filled_ellipse_fan() {
-        let mut ctx = Context::new(128, 128);
-        ctx.no_stroke();
-        ctx.circle(64.0, 64.0, 40.0);
-        let (_, fills, strokes) = ctx.take_commands();
+        let mut d = Context::new(128, 128);
+        d.no_stroke();
+        d.circle(64.0, 64.0, 40.0);
+        let (_, fills, strokes) = d.take_commands();
         assert_eq!(fills.len(), 64 * 3); // one triangle per segment
         assert!(strokes.is_empty());
         // fan center is the circle center

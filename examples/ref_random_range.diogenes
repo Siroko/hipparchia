@@ -1,0 +1,19 @@
+//! Demo for `random_range`: a circle with random position AND random diameter.
+//! Run: cargo run --example ref_random_range -> ref_random_range-1.gif (128x128, 30 frames @ 15 fps)
+use diogenes::prelude::*;
+struct RefRandomRange;
+impl Sketch for RefRandomRange {
+    fn setup(&mut self, d: &mut Context) {
+        d.size(128, 128);
+        d.dur(30);
+        d.save_gif(15, 30);
+    }
+    fn draw(&mut self, d: &mut Context) {
+        d.background(120);
+        d.no_stroke();
+        d.fill(0);
+        let diameter = random_range(8.0, 60.0);
+        d.circle(random_range(0.0, d.width as f32), random_range(0.0, d.height as f32), diameter);
+    }
+}
+fn main() { diogenes::run(RefRandomRange); }

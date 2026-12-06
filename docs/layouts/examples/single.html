@@ -1,0 +1,17 @@
+{{ define "main" }}
+<article>
+  <h1>{{ .Title }}</h1>
+  <p>{{ .Description }}</p>
+  <p>
+    <img class="example-gif" src="{{ .Params.gif }}" alt="{{ .Title }}" width="256" height="256">
+  </p>
+  <p>Run with <code>{{ .Params.run }}</code> — writes <code>{{ .Params.gif_name }}</code> into the working directory.</p>
+  {{- with .Content }}
+  {{ . }}
+  {{- end }}
+  <h2>Code</h2>
+  <p>File: <code>examples/{{ .Params.name }}.diogenes</code></p>
+  {{- $res := resources.Get (printf "sketches/%s.diogenes" .Params.name) }}
+  {{- highlight $res.Content "rust" "" }}
+</article>
+{{ end }}

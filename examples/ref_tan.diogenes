@@ -1,0 +1,22 @@
+//! Demo for `tan`: tangent wave, clamped to keep it on the canvas.
+//! Run: cargo run --example ref_tan -> ref_tan-1.gif (128x128, 30 frames @ 15 fps)
+use diogenes::prelude::*;
+struct RefTan;
+impl Sketch for RefTan {
+    fn setup(&mut self, d: &mut Context) {
+        d.size(128, 128);
+        d.dur(30);
+        d.save_gif(15, 30);
+    }
+    fn draw(&mut self, d: &mut Context) {
+        d.background(120);
+        d.no_stroke();
+        d.fill(0);
+        for x in 0..d.width {
+            let t = tan(x as f32 * 0.09 + d.frame_count as f32 * 0.1).clamp(-3.0, 3.0);
+            let y = 64.0 - t * 16.0;
+            d.rect(x as f32, y, 1.0, 2.0);
+        }
+    }
+}
+fn main() { diogenes::run(RefTan); }

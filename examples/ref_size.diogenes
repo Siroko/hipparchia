@@ -1,0 +1,20 @@
+//! Demo for `size`: canvas set to 64x64 - the GIF is exported at 64x64.
+//! Run: cargo run --example ref_size -> ref_size-1.gif (64x64, 30 frames @ 15 fps)
+use diogenes::prelude::*;
+struct RefSize;
+impl Sketch for RefSize {
+    fn setup(&mut self, d: &mut Context) {
+        d.size(64, 64); // GIF will be 64x64
+        d.zoom(4.0); // window preview: 256x256
+        d.dur(30);
+        d.save_gif(15, 30);
+    }
+    fn draw(&mut self, d: &mut Context) {
+        d.background(120);
+        d.no_stroke();
+        d.fill(0);
+        let r = 6.0 + (d.frame_count as f32 * 0.4).sin().abs() * 20.0;
+        d.circle(d.width as f32 / 2.0, d.height as f32 / 2.0, r);
+    }
+}
+fn main() { diogenes::run(RefSize); }

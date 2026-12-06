@@ -71,19 +71,19 @@ mod tests {
 
     #[test]
     fn gray_levels_are_clamped_to_128_and_achromatic() {
-        let mut ctx = Context::new(128, 128);
-        ctx.fill(200); // clamped to 127 = white
-        assert_eq!(ctx.fill, [1.0, 1.0, 1.0, 1.0]);
-        ctx.fill(64);
+        let mut d = Context::new(128, 128);
+        d.fill(200); // clamped to 127 = white
+        assert_eq!(d.fill, [1.0, 1.0, 1.0, 1.0]);
+        d.fill(64);
         let v = 64.0 / 127.0;
-        assert!((ctx.fill[0] - v as f32).abs() < 1e-6);
-        assert_eq!(ctx.fill[0], ctx.fill[1]);
-        assert_eq!(ctx.fill[1], ctx.fill[2]);
-        assert_eq!(ctx.fill[3], 1.0);
-        ctx.background(12);
+        assert!((d.fill[0] - v as f32).abs() < 1e-6);
+        assert_eq!(d.fill[0], d.fill[1]);
+        assert_eq!(d.fill[1], d.fill[2]);
+        assert_eq!(d.fill[3], 1.0);
+        d.background(12);
         let b = 12.0 / 127.0;
-        assert!((ctx.clear.r - b).abs() < 1e-6);
-        assert_eq!(ctx.clear.r, ctx.clear.g);
-        assert_eq!(ctx.clear.g, ctx.clear.b);
+        assert!((d.clear.r - b).abs() < 1e-6);
+        assert_eq!(d.clear.r, d.clear.g);
+        assert_eq!(d.clear.g, d.clear.b);
     }
 }

@@ -1,0 +1,19 @@
+//! Demo for `height`: canvas height driving a growing vertical bar.
+//! Run: cargo run --example ref_height -> ref_height-1.gif (128x128, 30 frames @ 15 fps)
+use diogenes::prelude::*;
+struct RefHeight;
+impl Sketch for RefHeight {
+    fn setup(&mut self, d: &mut Context) {
+        d.size(128, 128);
+        d.dur(30);
+        d.save_gif(15, 30);
+    }
+    fn draw(&mut self, d: &mut Context) {
+        d.background(120);
+        d.no_stroke();
+        d.fill(0);
+        let h = map(d.frame_count as f32, 1.0, 30.0, 4.0, d.height as f32 - 4.0);
+        d.rect(60.0, d.height as f32 - h, 8.0, h); // bar grows up to canvas height
+    }
+}
+fn main() { diogenes::run(RefHeight); }

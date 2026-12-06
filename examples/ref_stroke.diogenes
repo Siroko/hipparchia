@@ -1,0 +1,20 @@
+//! Demo for `stroke`: outlined shapes and a line in dark gray on light bg.
+//! Run: cargo run --example ref_stroke -> ref_stroke-1.gif (128x128, 30 frames @ 15 fps)
+use diogenes::prelude::*;
+struct RefStroke;
+impl Sketch for RefStroke {
+    fn setup(&mut self, d: &mut Context) {
+        d.size(128, 128);
+        d.dur(30);
+        d.save_gif(15, 30);
+    }
+    fn draw(&mut self, d: &mut Context) {
+        d.background(120);
+        d.no_fill();
+        d.stroke(0);
+        d.stroke_weight(3.0);
+        d.rect(20.0, 30.0, 50.0, 60.0);
+        d.line(90.0, 20.0, 90.0 + d.frame_count as f32, 100.0);
+    }
+}
+fn main() { diogenes::run(RefStroke); }

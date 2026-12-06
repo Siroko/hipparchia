@@ -9,6 +9,7 @@
 
 use crate::dither::DitherAlgorithm;
 use crate::gif::GifRecording;
+use crate::modes::{EllipseMode, RectMode};
 use crate::renderer;
 use crate::transform::{Mat3, IDENTITY};
 use crate::MAX_SIZE;
@@ -34,6 +35,10 @@ pub struct Context {
     pub(crate) do_fill: bool,
     /// Whether shapes are stroked (`stroke` sets this, `no_stroke` clears it).
     pub(crate) do_stroke: bool,
+    /// How rect()/square() interpret their arguments (set by `rect_mode`).
+    pub(crate) rect_mode: RectMode,
+    /// How ellipse()/circle() interpret their arguments (set by `ellipse_mode`).
+    pub(crate) ellipse_mode: EllipseMode,
     /// Export size requested via `size()`, applied by the runner.
     pub(crate) pending_size: Option<(u32, u32)>,
 
@@ -56,6 +61,9 @@ pub struct Context {
     pub(crate) sketch_name: String,
     /// Set by `exit()`: the runner stops after the current frame.
     pub(crate) should_exit: bool,
+    /// Sketch length in frames, set by `dur()`: the runner stops
+    /// automatically once `frame_count` reaches it.
+    pub(crate) duration: Option<u64>,
     /// Active dithering (algorithm + color count 2..=16), set by `dither()`.
     pub(crate) dither: Option<(DitherAlgorithm, u8)>,
 }
@@ -74,6 +82,8 @@ impl Context {
             stroke_weight: 1.0,
             do_fill: true,
             do_stroke: true,
+            rect_mode: RectMode::Corner, // Processing default
+            ellipse_mode: EllipseMode::Center, // Processing default
             pending_size: None,
             clear: wgpu::Color::WHITE,
             fills: Vec::new(),
@@ -84,6 +94,7 @@ impl Context {
             zoom_factor: 1.0,
             sketch_name: "sketch".to_string(),
             should_exit: false,
+            duration: None,
             dither: None,
         }
     }
@@ -92,6 +103,23 @@ impl Context {
     /// headless loop ends) and a running GIF recording is finalized.
     pub fn exit(&mut self) {
         self.should_exit = true;
+    }
+
+    /// Set the sketch length in frames. Once `frame_count` reaches `frames`,
+    /// the runner stops automatically after that frame — as if `exit()` had
+    /// been called in `draw`. Call in `setup`.
+    pub fn dur(&mut self, frames: u64) {
+        self.duration = Some(frames);
+    }
+
+    /// Called by the runners after each frame count increment: if `dur()` was
+    /// set and the length is reached, stop after the current frame.
+    pub(crate) fn check_duration(&mut self) {
+        if let Some(n) = self.duration {
+            if self.frame_count >= n {
+                self.should_exit = true;
+            }
+        }
     }
 
     /// Set the export canvas size. Values are clamped to [`MAX_SIZE`] x
@@ -144,35 +172,35 @@ mod tests {
 
     #[test]
     fn canvas_is_clamped_to_max_size() {
-        let mut ctx = Context::new(800, 600);
-        assert_eq!(ctx.canvas, (MAX_SIZE, MAX_SIZE));
-        ctx.size(640, 360);
-        assert_eq!(ctx.take_pending_size(), Some((MAX_SIZE, MAX_SIZE)));
-        ctx.size(64, 100);
-        assert_eq!(ctx.take_pending_size(), Some((64, 100)));
+        let mut d = Context::new(800, 600);
+        assert_eq!(d.canvas, (MAX_SIZE, MAX_SIZE));
+        d.size(640, 360);
+        assert_eq!(d.take_pending_size(), Some((MAX_SIZE, MAX_SIZE)));
+        d.size(64, 100);
+        assert_eq!(d.take_pending_size(), Some((64, 100)));
     }
 
     #[test]
     fn zoom_scales_window_only() {
-        let mut ctx = Context::new(128, 128);
-        ctx.zoom(2.0);
+        let mut d = Context::new(128, 128);
+        d.zoom(2.0);
         // canvas/coordinates unchanged ...
-        assert_eq!((ctx.width, ctx.height), (128, 128));
-        assert_eq!(ctx.canvas, (128, 128));
-        assert_eq!(ctx.transform_point(64.0, 64.0), (64.0, 64.0));
+        assert_eq!((d.width, d.height), (128, 128));
+        assert_eq!(d.canvas, (128, 128));
+        assert_eq!(d.transform_point(64.0, 64.0), (64.0, 64.0));
         // ... only the window grows
-        assert_eq!(ctx.window_size(), (256, 256));
+        assert_eq!(d.window_size(), (256, 256));
     }
 
     #[test]
     fn zoom_applies_after_size() {
-        let mut ctx = Context::new(128, 128);
-        ctx.size(64, 64);
-        let (w, h) = ctx.take_pending_size().unwrap();
-        ctx.set_canvas(w, h);
-        ctx.zoom(4.0);
-        assert_eq!(ctx.canvas, (64, 64));
-        assert_eq!((ctx.width, ctx.height), (64, 64)); // sketch coords = canvas
-        assert_eq!(ctx.window_size(), (256, 256)); // window = canvas * zoom
+        let mut d = Context::new(128, 128);
+        d.size(64, 64);
+        let (w, h) = d.take_pending_size().unwrap();
+        d.set_canvas(w, h);
+        d.zoom(4.0);
+        assert_eq!(d.canvas, (64, 64));
+        assert_eq!((d.width, d.height), (64, 64)); // sketch coords = canvas
+        assert_eq!(d.window_size(), (256, 256)); // window = canvas * zoom
     }
 }
