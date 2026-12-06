@@ -1,0 +1,45 @@
+//! WebGPU rendering: one WGSL shader and one triangle-list pipeline
+//! ([`pipeline`]), offscreen RGBA rendering with buffer readback
+//! ([`readback`]), and headless device creation. Geometry is recorded per
+//! frame in pixel coordinates (y down) and converted to clip space in the
+//! vertex shader via a resolution uniform. Fills and strokes are both emitted
+//! as triangles — strokes as quads around each segment (see `crate::shapes`).
+
+mod pipeline;
+mod readback;
+
+pub(crate) use pipeline::{Renderer, Vertex};
+pub(crate) use readback::render_to_rgba;
+
+/// Create a headless WebGPU device/queue (no surface). Falls back to a
+/// software adapter (e.g. Lavapipe) when no GPU is available.
+pub(crate) fn create_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+
+    // prefer a real GPU; on failure retry with the forced fallback adapter
+    // (software rendering, e.g. Lavapipe)
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: None,
+        force_fallback_adapter: false,
+    }))
+    .or_else(|_| {
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            compatible_surface: None,
+            force_fallback_adapter: true,
+        }))
+    })
+    .map_err(|e| format!("no wgpu adapter available: {e}"))?;
+
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("trcc-device"),
+        required_features: wgpu::Features::empty(),
+        required_limits: wgpu::Limits::default(),
+        memory_hints: wgpu::MemoryHints::default(),
+        trace: wgpu::Trace::Off,
+    }))
+    .map_err(|e| format!("request_device failed: {e}"))?;
+
+    Ok((device, queue))
+}

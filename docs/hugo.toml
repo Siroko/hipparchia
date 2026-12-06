@@ -1,0 +1,27 @@
+baseURL = "/"
+locale = "en"
+title = "TRCC Core"
+description = "Documentation of the TRCC Core creative coding framework (Rust/WebGPU, GIF-only, 128 gray levels)"
+disableKinds = ["taxonomy", "term"]
+
+[markup]
+  [markup.highlight]
+    noClasses = true
+    style = "github"
+
+[[menu.main]]
+  name = "Overview"
+  url = "/"
+  weight = 1
+[[menu.main]]
+  name = "Getting Started"
+  url = "/getting-started/"
+  weight = 2
+[[menu.main]]
+  name = "API Reference"
+  url = "/api-reference/"
+  weight = 3
+[[menu.main]]
+  name = "Examples"
+  url = "/examples/"
+  weight = 4

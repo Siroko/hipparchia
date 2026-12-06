@@ -1,0 +1,11 @@
+[package]
+name = "trcc"
+version = "0.1.0"
+edition = "2021"
+description = "TRCC core - creative coding framework (Rust/WebGPU)"
+
+[dependencies]
+wgpu = "=25.0.2"
+pollster = "1"
+bytemuck = { version = "1", features = ["derive"] }
+gif = "0.14.2"

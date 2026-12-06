@@ -1,0 +1,174 @@
+/* TRCC Core docs — barebone styling with Suisse Int'l / Suisse Int'l Mono */
+
+@font-face {
+  font-family: 'Suisse Int’l';
+  src: url('/fonts/SuisseIntl-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Suisse Int’l';
+  src: url('/fonts/SuisseIntl-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Suisse Int’l Mono';
+  src: url('/fonts/SuisseIntlMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Suisse Int’l Mono';
+  src: url('/fonts/SuisseIntlMono-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --fg: #1a1a1a;
+  --muted: #666;
+  --border: #ddd;
+  --bg: #fff;
+  --accent: #2563eb;
+  --code-bg: #f4f4f4;
+  --sidebar-w: 15rem;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: 'Suisse Int’l', system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.6;
+  color: var(--fg);
+  background: var(--bg);
+  display: flex;
+  align-items: flex-start;
+}
+
+/* ---- sidebar with site nav + table of contents ---- */
+
+aside.sidebar {
+  width: var(--sidebar-w);
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  padding: 1.25rem 1rem;
+}
+
+aside.sidebar .site-title {
+  display: block;
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--fg);
+  margin-bottom: 1rem;
+}
+
+nav.site-nav { display: flex; flex-direction: column; }
+
+nav.site-nav a {
+  color: var(--muted);
+  text-decoration: none;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+}
+
+nav.site-nav a:hover { color: var(--fg); background: var(--code-bg); }
+nav.site-nav a.active { color: var(--accent); font-weight: 700; background: var(--code-bg); }
+
+.toc { margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 0.75rem; }
+
+.toc .toc-title {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}
+
+.toc ul { list-style: none; margin: 0; padding-left: 0.75rem; }
+.toc > ul { padding-left: 0; }
+.toc li { margin: 0.15rem 0; font-size: 0.85rem; }
+.toc a { color: var(--muted); text-decoration: none; }
+.toc a:hover { color: var(--accent); }
+
+/* ---- main column ---- */
+
+div.content {
+  flex: 1;
+  min-width: 0;
+  max-width: 50rem;
+  padding: 1.5rem 2rem 3rem;
+}
+
+h1, h2, h3 { line-height: 1.25; }
+h2 { border-bottom: 1px solid var(--border); padding-bottom: 0.25rem; margin-top: 2rem; }
+
+a { color: var(--accent); }
+
+code, pre {
+  font-family: 'Suisse Int’l Mono', ui-monospace, monospace;
+}
+
+code {
+  background: var(--code-bg);
+  padding: 0.1em 0.35em;
+  border-radius: 3px;
+  font-size: 0.9em;
+}
+
+pre {
+  background: var(--code-bg);
+  padding: 0.9rem 1rem;
+  border-radius: 6px;
+  overflow-x: auto;
+}
+
+pre code { background: none; padding: 0; }
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1rem 0;
+}
+
+th, td {
+  border: 1px solid var(--border);
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+th { background: var(--code-bg); }
+
+footer {
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.85rem;
+  padding-top: 1rem;
+  margin-top: 2rem;
+}
+
+@media (max-width: 48rem) {
+  body { flex-direction: column; }
+  aside.sidebar {
+    width: 100%;
+    height: auto;
+    position: static;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  div.content { padding: 1.25rem; }
+}
+
+ul.pages { list-style: none; padding-left: 0; }
+ul.pages li { margin: 0.4rem 0; }
+ul.pages .desc { color: var(--muted); }

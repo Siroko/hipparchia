@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ if .IsHome }}{{ .Site.Title }}{{ else }}{{ .Title }} &middot; {{ .Site.Title }}{{ end }}</title>
+  <meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ .Site.Description }}{{ end }}">
+  {{- $css := resources.Get "css/main.css" }}
+  {{- if $css }}<link rel="stylesheet" href="{{ $css.RelPermalink }}">{{ end }}
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="site-title" href="{{ .Site.BaseURL }}">{{ .Site.Title }}</a>
+    <nav class="site-nav">
+      {{- range .Site.Menus.main }}
+      <a href="{{ .URL }}"{{ if eq $.RelPermalink .URL }} class="active"{{ end }}>{{ .Name }}</a>
+      {{- end }}
+    </nav>
+    {{- if .TableOfContents }}
+    <div class="toc">
+      <div class="toc-title">On this page</div>
+      {{ .TableOfContents }}
+    </div>
+    {{- end }}
+  </aside>
+  <div class="content">
+    <main>
+      {{- block "main" . }}{{ end }}
+    </main>
+    <footer>{{ .Site.Title }} &mdash; Creative Coding Framework</footer>
+  </div>
+</body>
+</html>

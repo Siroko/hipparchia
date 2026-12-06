@@ -1,0 +1,149 @@
+//! Shape drawing on the [`Context`]: `line`, `rect`, `ellipse`. All geometry
+//! is transformed by the current matrix (see `crate::transform`) at the moment
+//! it is drawn. Strokes are emitted as filled quads of the current
+//! `stroke_weight` (see `crate::color`).
+
+use crate::context::Context;
+use crate::renderer::Vertex;
+
+impl Context {
+    /// Draw a line from (x1, y1) to (x2, y2) with the current stroke weight.
+    /// Rendered as a filled quad around the segment.
+    pub fn line(&mut self, x1: f32, y1: f32, x2: f32, y2: f32) {
+        if !self.do_stroke || self.stroke_weight <= 0.0 {
+            return;
+        }
+        let (ax, ay) = self.transform_point(x1, y1);
+        let (bx, by) = self.transform_point(x2, y2);
+        let (dx, dy) = (bx - ax, by - ay);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 1e-6 {
+            return; // zero-length segment: nothing to draw
+        }
+        // unit normal of the segment, scaled to half the stroke width;
+        // the quad spans [p - n, p + n] along the whole segment
+        let half = self.stroke_weight / 2.0;
+        let (nx, ny) = (-dy / len * half, dx / len * half);
+        let c = self.stroke;
+        let quad = [
+            Vertex::new(ax + nx, ay + ny, c),
+            Vertex::new(bx + nx, by + ny, c),
+            Vertex::new(bx - nx, by - ny, c),
+            Vertex::new(ax + nx, ay + ny, c),
+            Vertex::new(bx - nx, by - ny, c),
+            Vertex::new(ax - nx, ay - ny, c),
+        ];
+        self.strokes.extend_from_slice(&quad);
+    }
+
+    /// Draw a rectangle with top-left corner at (x, y). Under a rotation the
+    /// four corners are transformed individually, so the rect becomes a quad.
+    pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        let (x2, y2) = (x + w, y + h);
+        if self.do_fill {
+            let c = self.fill;
+            let (ax, ay) = self.transform_point(x, y);
+            let (bx, by) = self.transform_point(x2, y);
+            let (cx, cy) = self.transform_point(x2, y2);
+            let (dx, dy) = self.transform_point(x, y2);
+            let quad = [
+                Vertex::new(ax, ay, c),
+                Vertex::new(bx, by, c),
+                Vertex::new(cx, cy, c),
+                Vertex::new(ax, ay, c),
+                Vertex::new(cx, cy, c),
+                Vertex::new(dx, dy, c),
+            ];
+            self.fills.extend_from_slice(&quad);
+        }
+        if self.do_stroke {
+            self.line(x, y, x2, y);
+            self.line(x2, y, x2, y2);
+            self.line(x2, y2, x, y2);
+            self.line(x, y2, x, y);
+        }
+    }
+
+    /// Draw an ellipse centered at (x, y) with size (w, h). Approximated by a
+    /// 64-segment triangle fan (fill) or stroked segments via `line`; every
+    /// point is transformed by the current matrix.
+    pub fn ellipse(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        const SEGMENTS: u32 = 64;
+        let (rx, ry) = (w / 2.0, h / 2.0);
+        // local (untransformed) point on the ellipse rim at angle t
+        let rim = |t: f32| (x + t.cos() * rx, y + t.sin() * ry);
+        let m = *self.matrices.last().expect("matrix stack empty");
+        if self.do_fill {
+            let c = self.fill;
+            let (cx, cy) = crate::transform::apply(&m, x, y);
+            for i in 0..SEGMENTS {
+                let t1 = (i as f32) / (SEGMENTS as f32) * std::f32::consts::TAU;
+                let t2 = ((i + 1) as f32) / (SEGMENTS as f32) * std::f32::consts::TAU;
+                let (ax, ay) = crate::transform::apply(&m, rim(t1).0, rim(t1).1);
+                let (bx, by) = crate::transform::apply(&m, rim(t2).0, rim(t2).1);
+                self.fills.push(Vertex::new(cx, cy, c));
+                self.fills.push(Vertex::new(ax, ay, c));
+                self.fills.push(Vertex::new(bx, by, c));
+            }
+        }
+        if self.do_stroke {
+            for i in 0..SEGMENTS {
+                let t1 = (i as f32) / (SEGMENTS as f32) * std::f32::consts::TAU;
+                let t2 = ((i + 1) as f32) / (SEGMENTS as f32) * std::f32::consts::TAU;
+                let (ax, ay) = rim(t1);
+                let (bx, by) = rim(t2);
+                self.line(ax, ay, bx, by); // emits a weighted quad
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rect_vertices_use_current_transform() {
+        let mut ctx = Context::new(128, 128);
+        ctx.translate(10.0, 20.0);
+        ctx.rect(0.0, 0.0, 5.0, 5.0);
+        let (clear, fills, strokes) = ctx.take_commands();
+        assert_eq!(clear, wgpu::Color::WHITE);
+        assert_eq!(fills.len(), 6);
+        assert_eq!(fills[0].pos, [10.0, 20.0]);
+        assert_eq!(fills[2].pos, [15.0, 25.0]);
+        assert_eq!(strokes.len(), 24); // 4 edges, 6 vertices (quad) each
+    }
+
+    #[test]
+    fn line_becomes_weighted_quad() {
+        let mut ctx = Context::new(128, 128);
+        ctx.stroke_weight(2.0);
+        ctx.line(0.0, 0.0, 10.0, 0.0);
+        let (_, _, strokes) = ctx.take_commands();
+        assert_eq!(strokes.len(), 6);
+        let ys: Vec<f32> = strokes.iter().map(|v| v.pos[1]).collect();
+        let xs: Vec<f32> = strokes.iter().map(|v| v.pos[0]).collect();
+        assert!(ys.contains(&-1.0) && ys.contains(&1.0)); // 2 px wide
+        assert!(xs.contains(&0.0) && xs.contains(&10.0));
+    }
+
+    #[test]
+    fn zero_weight_draws_no_stroke() {
+        let mut ctx = Context::new(128, 128);
+        ctx.stroke_weight(0.0);
+        ctx.line(0.0, 0.0, 10.0, 10.0);
+        let (_, _, strokes) = ctx.take_commands();
+        assert!(strokes.is_empty());
+    }
+
+    #[test]
+    fn ellipse_stroke_is_weighted_quads() {
+        let mut ctx = Context::new(128, 128);
+        ctx.no_fill();
+        ctx.ellipse(64.0, 64.0, 40.0, 20.0);
+        let (_, fills, strokes) = ctx.take_commands();
+        assert!(fills.is_empty());
+        assert_eq!(strokes.len(), 64 * 6); // one quad (6 vertices) per segment
+    }
+}
