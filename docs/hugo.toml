@@ -1,4 +1,4 @@
-baseURL = "/"
+baseURL = "http://localhost:1313/"
 locale = "en"
 title = "Diogenes"
 description = "Documentation of the Diogenes creative coding framework (Rust/WebGPU, GIF-only, 128 gray levels)"
