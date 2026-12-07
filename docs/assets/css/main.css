@@ -1,10 +1,10 @@
 /* Hipparchia docs — typography adopted from sites.timrodenbroeker.de
-   (128kb.eu style): SuisseIntl, fluid perfect-fourth type scale, blue links,
+   (128kb.eu style): SuisseWorks Book, fluid perfect-fourth type scale,
    red h2, monochrome code panels. */
 
 @font-face {
-  font-family: 'SuisseIntl';
-  src: url('/fonts/SuisseIntl-Regular.woff2') format('woff2');
+  font-family: 'SuisseWorks';
+  src: url('/fonts/SuisseWorks-Book-WebXL.woff2') format('woff2');
   font-weight: normal;
   font-style: normal;
   font-display: swap;
@@ -42,7 +42,7 @@
 body {
   margin: 0;
   padding: 0;
-  font-family: 'SuisseIntl', Helvetica, Arial, sans-serif;
+  font-family: 'SuisseWorks', Helvetica, Arial, sans-serif;
   font-size: var(--fs-base);
   line-height: 1.4;
   color: var(--fg);
@@ -172,7 +172,7 @@ aside.ref-sidebar li { margin: 0.1rem 0; }
 aside.ref-sidebar a { color: var(--muted); text-decoration: none; }
 aside.ref-sidebar a:hover { color: var(--accent); }
 aside.ref-sidebar a.active { color: var(--fg); }
-/* sidebar entries use the text font (SuisseIntl), not the mono code font */
+/* sidebar entries use the text font (SuisseWorks), not the mono code font */
 aside.ref-sidebar code { font-family: inherit; background: none; padding: 0; font-size: var(--fs-sm); }
 
 /* desktop: the collapsible is always expanded, no summary shown */
