@@ -57,12 +57,11 @@ p em, p i, p strong, p b { font-style: normal; font-weight: inherit; }
 /* paragraphs only space downwards */
 p { margin-top: 0; }
 
-/* ---- headings: h1 centered hero, h2 red + bold, h3 bold ---- */
+/* ---- headings: h1 centered hero, all others body-sized; never bold ---- */
 
-h1, h4, h5 { font-weight: normal; }
-/* every headline except h1 is body-sized; h2 keeps the red, both stay bold */
+/* no bold anywhere in the docs (headings, strong/b, table headers) */
+h1, h2, h3, h4, h5, strong, b, th { font-weight: normal; }
 h2, h3, h4, h5 { font-size: var(--fs-base); line-height: 1.4; }
-h2, h3 { font-weight: bold; }
 h2 { color: var(--heading); }
 
 h1 {
