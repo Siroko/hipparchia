@@ -21,5 +21,13 @@
   <h2>Notes</h2>
   {{ . }}
   {{- end }}
+  {{- $code := resources.Get (printf "sketches/ref_%s.rs" .Title) }}
+  {{- $file := printf "ref_%s.rs" .Title }}
+  {{- if not $code }}{{ $code = resources.Get (printf "sketches/%s.rs" .Title) }}{{ $file = printf "%s.rs" .Title }}{{ end }}
+  {{- with $code }}
+  <h2>Code</h2>
+  <p>File: <code>examples/{{ $file }}</code> — this sketch renders the GIF above.</p>
+  {{ highlight .Content "rust" "" }}
+  {{- end }}
 </article>
 {{ end }}
