@@ -424,3 +424,13 @@ ul.pages .desc { color: var(--muted); }
   h1 { margin: 0; padding: 40px 10px 50px; text-align: left; }
   div.content { padding: 1.25rem 15px; }
 }
+
+/* footer: full-width TRCC wordmark (svg has fill #00ff00 baked in) */
+.site-footer {
+  padding: 0 10px 40px;
+}
+.trcc-wordmark {
+  width: 100%;
+  height: auto;
+  display: block;
+}
