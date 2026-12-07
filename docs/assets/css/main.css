@@ -1,9 +1,9 @@
-/* Hipparchia docs — Junicode as text font (subsetted woff2), SuisseIntl Mono
-   for code, fluid perfect-fourth type scale, monochrome code panels. */
+/* Hipparchia docs — SuisseIntl as text font, SuisseIntl Mono for code,
+   fluid perfect-fourth type scale, monochrome code panels. */
 
 @font-face {
-  font-family: 'Junicode';
-  src: url('/fonts/Junicode.woff2') format('woff2');
+  font-family: 'SuisseIntl';
+  src: url('/fonts/SuisseIntl-Regular.woff2') format('woff2');
   font-weight: normal;
   font-style: normal;
   font-display: swap;
@@ -42,7 +42,7 @@
 body {
   margin: 0;
   padding: 0;
-  font-family: 'Junicode', Helvetica, Arial, sans-serif;
+  font-family: 'SuisseIntl', Helvetica, Arial, sans-serif;
   font-size: var(--fs-base);
   line-height: 1.4;
   color: var(--fg);
