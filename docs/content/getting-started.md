@@ -10,7 +10,9 @@ description: "Run your first Hipparchia sketch in two minutes: cargo run --examp
   stack (Vulkan/GL; without a GPU, wgpu falls back to a software adapter such
   as Lavapipe).
 - **To write and compile your own sketches** (`cargo run --example my_sketch`):
-  the Rust toolchain (cargo) — see [Download](/download/).
+  the Rust toolchain (cargo) — install it via [rustup.rs](https://rustup.rs)
+  (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`), then
+  see [Download](/download/).
 
 ## Run your first sketch
 
