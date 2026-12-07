@@ -1,10 +1,10 @@
 {{ define "main" }}
 <article>
   <h1>{{ .Title }}</h1>
-  <p>{{ .Description }}</p>
   {{- with .Params.example_gif }}
   <p><img class="example-gif" src="{{ . }}" alt="{{ $.Title }} example" width="192" height="192"></p>
   {{- end }}
+  <p>{{ .Description }}</p>
   {{- with .Params.arguments }}
   <h2>Parameters</h2>
   <table>
