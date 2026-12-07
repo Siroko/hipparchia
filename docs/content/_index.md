@@ -3,6 +3,16 @@ title: "Hipparchia"
 description: "Creative coding framework (Rust/WebGPU): sketch window always on, optional GIF export, canvas max 128x128, 128 gray levels."
 ---
 
+Hipparchia is an experimental Creative Coding framework inspired by Processing, built with tight limitations in mind, written in Rust by me, Tim Rodenbröker. It started as a bold experiment and turned out to work quite well.
+
+I am not a Rust developer but I deeply resonate with it's aesthetics and it's low level character.
+
+Hipparchia is one of the very few known female philosophers from ancient greece. She was following the school of the cynics, which advocated for radical minimalism, life within constraints and ascetism. The hipparchia framework experimentally translates a few of these ideas into Creative Coding: it is limited to 2d, basic geometry and images, the gif format, 128 colors plus one spot color and 128KB of final file size. I hope to make it one day my teaching framework when giving workshops circling around the 128KB framework.
+
+I've built the foundation for this project as careful as I could with the help of Mistral Vibe in late 2026. I am aware if the contradiction.
+
+Thanks for reading!
+
 Hipparchia is a creative coding framework in **Rust** with **WebGPU** rendering.
 A sketch implements `setup()` and `draw()`; `hipparchia::run()` always opens a
 **sketch window** showing the live canvas. If the sketch calls `save_gif(...)`
