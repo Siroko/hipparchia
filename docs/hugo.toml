@@ -33,10 +33,6 @@ disableKinds = ["taxonomy", "term"]
   url = "/getting-started/"
   weight = 2
 [[menu.main]]
-  name = "Development"
-  url = "/development/"
-  weight = 3
-[[menu.main]]
   name = "Reference"
   url = "/reference/"
   weight = 4

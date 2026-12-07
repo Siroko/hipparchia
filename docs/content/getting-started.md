@@ -60,7 +60,7 @@ fn main() {
 ```
 
 Save it as `examples/my_sketch.rs` (cargo autodiscovers `examples/*.rs`,
-no `Cargo.toml` entry needed — see [Development](/development/)), then:
+no `Cargo.toml` entry needed — see [DEVELOPMENT.md](https://github.com/tim-rodenbroeker/Hipparchia/blob/main/DEVELOPMENT.md)), then:
 
 ```bash
 cargo run --example my_sketch

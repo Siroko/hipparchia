@@ -1,9 +1,7 @@
----
-title: "Development"
-description: "Project structure, architecture, adding commands and sketches, tests, docs. For working on Hipparchia itself."
----
+# Development
 
-For working on the framework itself — not needed for writing sketches.
+For working on the framework itself — not needed for writing sketches. (The
+user-facing docs live at https://tim-rodenbroeker.github.io/Hipparchia/ .)
 
 ## Project structure
 
@@ -25,9 +23,10 @@ For working on the framework itself — not needed for writing sketches.
 │   ├── image.rs        # image/image_size: load image files, draw textured quads
 │   ├── dither.rs       # dither() post-process: Floyd-Steinberg / Bayer quantization
 │   └── renderer/       # WebGPU: mod.rs (device), pipeline.rs (scene), blit.rs (window), readback.rs
-└── examples/
-    ├── *.rs            # the example sketches (see /examples/)
-    └── ref_*.rs     # one demo sketch per reference entry (see /reference/)
+├── examples/
+│   ├── *.rs            # the example sketches (see https://tim-rodenbroeker.github.io/Hipparchia/examples/)
+│   └── ref_*.rs        # one demo sketch per reference entry (see https://tim-rodenbroeker.github.io/Hipparchia/reference/)
+└── docs/               # the Hugo website (deployed to GitHub Pages)
 ```
 
 The `Context` API is split by category into one `impl Context` block per
@@ -56,7 +55,7 @@ my_sketch` (after `cargo install --path .` just `hipparchia my_sketch`,
 2. Re-export free functions/enums at the crate root and in `prelude` (`lib.rs`)
    if sketches should use them directly.
 3. Add unit tests in the module (`#[cfg(test)]`) and, if it renders, a
-   `ref_<name>.rs` demo sketch + GIF (see [Reference](/reference/)).
+   `ref_<name>.rs` demo sketch + GIF (see the reference on the website).
 4. Add a page in `docs/content/reference/<name>.md` (front matter: `title`,
    `description`, `category`, optional `arguments` list and `example_gif`).
 
@@ -83,21 +82,19 @@ without a window — used by the automated tests and for CI.
 cargo test --lib     # unit + headless end-to-end tests (GIF magic, dur, dither, ...)
 ```
 
-## Docs
+## Docs website
 
-The docs are a Hugo site in `docs/`:
+The docs are a Hugo site in `docs/`, deployed to GitHub Pages on every push
+to `main` (`.github/workflows/deploy-docs.yml`, Hugo build +
+`actions/deploy-pages`; Pages source must be "GitHub Actions" in the repo
+settings):
 
 ```bash
-hugo -s docs --cleanDestinationDir
+hugo -s docs --cleanDestinationDir   # local build
 ```
 
-Content types: `reference/` (one page per command, categorized sidebar),
-`examples/` (GIF grid + per-example pages with live code from the
-`.rs` files via a module mount). Fonts: Suisse Int'l / Suisse Int'l
-Mono from `static/fonts/`.
-
-Deployed to GitHub Pages on every push to `main`
-(`.github/workflows/deploy-docs.yml`, Hugo build + `actions/deploy-pages`):
-https://tim-rodenbroeker.github.io/Hipparchia/ — Pages source must be set to
-"GitHub Actions" in the repo settings. GIFs in `static/gifs/` are committed
-(they are rendered locally with `cargo run --example <name>`).
+Content types: `docs/content/reference/` (one page per command, categorized
+sidebar), `docs/content/examples/` (GIF grid + per-example pages with live
+code from the `.rs` files via a module mount). Fonts: Suisse Int'l /
+Suisse Int'l Mono from `docs/static/fonts/`. GIFs in `docs/static/gifs/` are
+committed (rendered locally with `cargo run --example <name>`).
