@@ -10,6 +10,7 @@ impl Sketch for BayerDemo {
         h.size(128, 128);
         h.zoom(4.0);
         h.dither(DitherAlgorithm::Bayer, 4); // quantize to 4 gray levels
+        h.dur(30); // stop automatically after the recorded frames
         h.save_gif(15, 30, GifMode::EveryFrame);
     }
 

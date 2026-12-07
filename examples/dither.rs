@@ -12,6 +12,7 @@ impl Sketch for DitherDemo {
         h.size(128, 128);
         h.zoom(4.0); // preview window: 512x512
         h.dither(DitherAlgorithm::Floyd, 3); // quantize to 3 gray levels
+        h.dur(30); // stop automatically after the recorded frames
         h.save_gif(15, 30, GifMode::EveryFrame);
     }
 

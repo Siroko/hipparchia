@@ -1,10 +1,9 @@
-/* Hipparchia docs — typography adopted from sites.timrodenbroeker.de
-   (128kb.eu style): SuisseWorks Book, fluid perfect-fourth type scale,
-   red h2, monochrome code panels. */
+/* Hipparchia docs — Junicode as text font (subsetted woff2), SuisseIntl Mono
+   for code, fluid perfect-fourth type scale, monochrome code panels. */
 
 @font-face {
-  font-family: 'SuisseWorks';
-  src: url('/fonts/SuisseWorks-Book-WebXL.woff2') format('woff2');
+  font-family: 'Junicode';
+  src: url('/fonts/Junicode.woff2') format('woff2');
   font-weight: normal;
   font-style: normal;
   font-display: swap;
@@ -43,7 +42,7 @@
 body {
   margin: 0;
   padding: 0;
-  font-family: 'SuisseWorks', Helvetica, Arial, sans-serif;
+  font-family: 'Junicode', Helvetica, Arial, sans-serif;
   font-size: var(--fs-base);
   line-height: 1.4;
   color: var(--fg);
