@@ -176,9 +176,25 @@ aside.ref-sidebar .ref-cat:first-child { margin-top: 0; }
 
 aside.ref-sidebar ul { list-style: none; margin: 0 0 0.25rem; padding-left: 0.5rem; }
 aside.ref-sidebar li { margin: 0.1rem 0; }
-aside.ref-sidebar a { color: var(--muted); text-decoration: none; }
+aside.ref-sidebar a { color: var(--fg); text-decoration: none; }
 aside.ref-sidebar a:hover { color: var(--accent); }
-aside.ref-sidebar a.active { color: var(--fg); }
+aside.ref-sidebar a.active { color: var(--accent); }
+
+/* live filter input at the top of the reference sidebar */
+aside.ref-sidebar input#ref-filter {
+  display: block;
+  width: 100%;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--fg);
+  background: var(--code-bg);
+  border: none;
+  outline: none;
+  border-radius: 0;
+  padding: 4px 8px;
+  margin: 0 0 0.5rem;
+}
+aside.ref-sidebar input#ref-filter::placeholder { color: var(--muted); }
 /* sidebar entries use the text font (SuisseWorks), not the mono code font */
 aside.ref-sidebar code { font-family: inherit; background: none; padding: 0; font-size: var(--fs-sm); }
 
