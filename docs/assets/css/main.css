@@ -258,10 +258,11 @@ a.example-card img {
 a.example-card span { font-size: var(--fs-sm); }
 
 img.example-gif {
+  display: block;
+  margin: 0 auto; /* always centered */
   width: 256px;
   height: 256px;
   image-rendering: pixelated;
-  border: 1px solid var(--border);
   background: #000;
 }
 
