@@ -1,4 +1,4 @@
-baseURL = "https://timrodenbroeker.github.io/Hipparchia/"
+baseURL = "https://timrodenbroeker.github.io/hipparchia/"
 locale = "en"
 title = "Hipparchia"
 description = "Documentation of the Hipparchia creative coding framework (Rust/WebGPU, GIF-only, 128 gray levels)"
