@@ -23,10 +23,10 @@
   --muted: #aaaaaa;
   --border: #dddddd;
   --bg: #ffffff;
-  --accent: #0000ff;
-  --link: #0000ff;
+  --accent: #00ff00;
+  --link: #00ff00;
   --link-hover: #000000;
-  --heading: #ff0000;
+  --heading: #00ff00;
   --code-bg: #f1f1f1;
   --sidebar-w: 13rem;
 
@@ -211,7 +211,7 @@ pre code, pre code * {
   font: inherit;
   font-size: var(--fs-sm);
   padding: 0.1rem 0.5rem;
-  background: var(--bg);
+  background: #00ff00;
   color: var(--fg);
   border: 1px solid var(--border);
   border-radius: 3px;
