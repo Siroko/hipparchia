@@ -12,7 +12,7 @@ description: "Run your first Hipparchia sketch in two minutes: cargo run --examp
 - **To write and compile your own sketches** (`cargo run --example my_sketch`):
   the Rust toolchain (cargo) — install it via [rustup.rs](https://rustup.rs)
   (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`), then
-  see [Download](/download/).
+  Source releases: [GitHub releases](https://github.com/timrodenbroeker/hipparchia/releases).
 
 ## Run your first sketch
 

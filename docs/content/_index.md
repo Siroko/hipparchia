@@ -79,4 +79,3 @@ cargo run --example random_lines # window 900x900 via zoom, GIF stays 128x128
 - [Getting Started](/getting-started/)
 - [Reference](/reference/)
 - [Examples](/examples/)
-- [Download](/download/)
