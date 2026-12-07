@@ -213,8 +213,17 @@ pre code, pre code * {
   padding: 0.1rem 0.5rem;
   background: #00ff00;
   color: #000;
+  border: none;
   outline: none;
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
   cursor: pointer;
+}
+.copy-btn:hover, .copy-btn:focus, .copy-btn:focus-visible, .copy-btn:active {
+  border: none;
+  outline: none;
+  box-shadow: none;
 }
 .copy-btn:hover { color: #fff; }
 
