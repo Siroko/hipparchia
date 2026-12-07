@@ -22,7 +22,7 @@ disableKinds = ["taxonomy", "term"]
 [markup]
   [markup.highlight]
     noClasses = true
-    style = "bw"
+    style = "github"
 
 [[menu.main]]
   name = "Overview"

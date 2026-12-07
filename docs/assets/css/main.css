@@ -192,13 +192,11 @@ pre {
 
 pre code { background: none; padding: 0; }
 
-/* code blocks render plain black on #f1f1f1 — no syntax highlighting,
-   no bold/italic inside code (like the reference site) */
+/* syntax highlighting colors are kept, but never bold/italic inside code
+   (docs rule: no bold) */
 pre code, pre code * {
-  color: inherit !important;
   font-weight: normal !important;
   font-style: normal !important;
-  background: none !important;
 }
 
 /* code blocks wrapped by static/js/copy.js get a small copy button top right */
