@@ -139,8 +139,6 @@ aside.ref-sidebar {
 
 aside.ref-sidebar .ref-cat {
   font-size: var(--fs-sm);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--muted);
   margin: 0.9rem 0 0.3rem;
 }
