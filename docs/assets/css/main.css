@@ -21,6 +21,7 @@
   /* colors (reference palette) */
   --fg: #000000;
   --muted: #aaaaaa;
+  --border: #dddddd; /* only used for table cells */
   --bg: #ffffff;
   --accent: #00ff00;
   --link: #00ff00;
@@ -259,6 +260,7 @@ table {
 }
 
 th, td {
+  border: 1px solid var(--border);
   padding: 0.4rem 0.6rem;
   text-align: left;
   vertical-align: top;
