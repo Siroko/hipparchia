@@ -38,6 +38,8 @@
   {{- $ref := .Site.GetPage "/reference" }}
   <div class="with-sidebar">
     <aside class="ref-sidebar">
+      <details class="ref-collapse" open>
+      <summary>Reference</summary>
       {{- range .Site.Params.ref_categories }}
       {{- $pages := where $ref.Pages "Params.category" . }}
       {{- if $pages }}
@@ -49,6 +51,7 @@
       </ul>
       {{- end }}
       {{- end }}
+      </details>
     </aside>
     <div class="content">
       <main>

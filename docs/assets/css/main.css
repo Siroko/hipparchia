@@ -175,6 +175,10 @@ aside.ref-sidebar a.active { color: var(--fg); }
 /* sidebar entries use the text font (SuisseIntl), not the mono code font */
 aside.ref-sidebar code { font-family: inherit; background: none; padding: 0; font-size: var(--fs-sm); }
 
+/* desktop: the collapsible is always expanded, no summary shown */
+aside.ref-sidebar summary { display: none; }
+aside.ref-sidebar summary::-webkit-details-marker { display: none; }
+
 /* ---- main column: centered, 700px like the reference container ---- */
 
 div.content {
@@ -301,14 +305,26 @@ ul.pages li { margin: 0.4rem 0; }
 ul.pages .desc { color: var(--muted); }
 
 /* below ~1120px the fixed sidebar would overlap the centered 700px column:
-   stack the sidebar on top, full width */
+   the sidebar becomes a compact, wrapping index on top (collapsible via
+   the details/summary) instead of a tall vertical list */
 @media (max-width: 70rem) {
-  div.with-sidebar { display: flex; flex-direction: column; }
+  div.with-sidebar { display: block; }
   aside.ref-sidebar {
     position: static;
     width: 100%;
     max-height: none;
+    padding: 0.5rem 15px 0.75rem;
   }
+  aside.ref-sidebar summary {
+    display: list-item;
+    cursor: pointer;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    padding: 0.25rem 0;
+  }
+  aside.ref-sidebar .ref-cat { display: inline-block; margin: 0.3rem 0.6rem 0.1rem 0; }
+  aside.ref-sidebar ul { display: inline; margin: 0; padding-left: 0; }
+  aside.ref-sidebar li { display: inline-block; margin: 0 0.35rem 0 0; }
 }
 
 /* ---- mobile: burger + overlay nav (128kb.eu pattern) ---- */
