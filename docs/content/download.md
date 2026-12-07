@@ -6,7 +6,7 @@ description: "Get Hipparchia v0.1.0: install the hipparchia CLI binary with carg
 ## Install the CLI binary (v0.1.0)
 
 ```bash
-cargo install --git https://github.com/tim-rodenbroeker/hipparchia.git --tag v0.1.0
+cargo install --git https://github.com/timrodenbroeker/hipparchia.git --tag v0.1.0
 hipparchia --list      # all sketches
 hipparchia rectangle   # run one
 ```
@@ -14,15 +14,15 @@ hipparchia rectangle   # run one
 ## Clone the repo and run an example
 
 ```bash
-git clone https://github.com/tim-rodenbroeker/hipparchia.git
+git clone https://github.com/timrodenbroeker/hipparchia.git
 cd hipparchia
 cargo run --example rectangle
 ```
 
 ## Source code
 
-- [Release v0.1.0](https://github.com/tim-rodenbroeker/hipparchia/releases/tag/v0.1.0) (zip / tar.gz)
-- [All releases](https://github.com/tim-rodenbroeker/hipparchia/releases)
+- [Release v0.1.0](https://github.com/timrodenbroeker/hipparchia/releases/tag/v0.1.0) (zip / tar.gz)
+- [All releases](https://github.com/timrodenbroeker/hipparchia/releases)
 
 ## Requirements
 

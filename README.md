@@ -14,7 +14,7 @@ For long, Creative Coding frameworks have been following the philosophy of "Low 
 
 ## Docs
 
-https://tim-rodenbroeker.github.io/Hipparchia/
+https://timrodenbroeker.github.io/Hipparchia/
 
 ## Quickstart
 

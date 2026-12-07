@@ -1,7 +1,7 @@
 # Development
 
 For working on the framework itself — not needed for writing sketches. (The
-user-facing docs live at https://tim-rodenbroeker.github.io/Hipparchia/ .)
+user-facing docs live at https://timrodenbroeker.github.io/Hipparchia/ .)
 
 ## Project structure
 
@@ -24,8 +24,8 @@ user-facing docs live at https://tim-rodenbroeker.github.io/Hipparchia/ .)
 │   ├── dither.rs       # dither() post-process: Floyd-Steinberg / Bayer quantization
 │   └── renderer/       # WebGPU: mod.rs (device), pipeline.rs (scene), blit.rs (window), readback.rs
 ├── examples/
-│   ├── *.rs            # the example sketches (see https://tim-rodenbroeker.github.io/Hipparchia/examples/)
-│   └── ref_*.rs        # one demo sketch per reference entry (see https://tim-rodenbroeker.github.io/Hipparchia/reference/)
+│   ├── *.rs            # the example sketches (see https://timrodenbroeker.github.io/Hipparchia/examples/)
+│   └── ref_*.rs        # one demo sketch per reference entry (see https://timrodenbroeker.github.io/Hipparchia/reference/)
 └── docs/               # the Hugo website (deployed to GitHub Pages)
 ```
 
