@@ -1,0 +1,8 @@
+{
+  // Sketches use the custom extension .diogenes — treat them as Rust so
+  // Codium/VS Code gives syntax highlighting (rust-analyzer picks them up
+  // via the explicit [[example]] paths in Cargo.toml anyway).
+  "files.associations": {
+    "*.diogenes": "rust"
+  }
+}

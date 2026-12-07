@@ -1,6 +1,8 @@
 //! Gray-level color state on the [`Context`]: `background`, `fill`, `stroke`,
 //! `no_fill`, `no_stroke` and `stroke_weight`. TRCC has no color — everything
-//! is one of [`GRAY_LEVELS`] gray levels (0 = black, 127 = white).
+//! is one of [`GRAY_LEVELS`] gray levels (0 = black, 127 = white), with a
+//! single exception: [`Context::highlight`] sets the fill to pure green
+//! `#00ff00`.
 
 use crate::context::Context;
 use crate::GRAY_LEVELS;
@@ -38,6 +40,13 @@ impl Context {
         self.do_fill = true;
     }
 
+    /// Set the fill to the one non-gray exception color: pure green `#00ff00`
+    /// (like Processing's `fill(#00ff00)`). Takes no arguments.
+    pub fn highlight(&mut self) {
+        self.fill = [0.0, 1.0, 0.0, 1.0];
+        self.do_fill = true;
+    }
+
     /// Disable filling.
     pub fn no_fill(&mut self) {
         self.do_fill = false;
@@ -71,19 +80,32 @@ mod tests {
 
     #[test]
     fn gray_levels_are_clamped_to_128_and_achromatic() {
-        let mut d = Context::new(128, 128);
-        d.fill(200); // clamped to 127 = white
-        assert_eq!(d.fill, [1.0, 1.0, 1.0, 1.0]);
-        d.fill(64);
+        let mut h = Context::new(128, 128);
+        h.fill(200); // clamped to 127 = white
+        assert_eq!(h.fill, [1.0, 1.0, 1.0, 1.0]);
+        h.fill(64);
         let v = 64.0 / 127.0;
-        assert!((d.fill[0] - v as f32).abs() < 1e-6);
-        assert_eq!(d.fill[0], d.fill[1]);
-        assert_eq!(d.fill[1], d.fill[2]);
-        assert_eq!(d.fill[3], 1.0);
-        d.background(12);
+        assert!((h.fill[0] - v as f32).abs() < 1e-6);
+        assert_eq!(h.fill[0], h.fill[1]);
+        assert_eq!(h.fill[1], h.fill[2]);
+        assert_eq!(h.fill[3], 1.0);
+        h.background(12);
         let b = 12.0 / 127.0;
-        assert!((d.clear.r - b).abs() < 1e-6);
-        assert_eq!(d.clear.r, d.clear.g);
-        assert_eq!(d.clear.g, d.clear.b);
+        assert!((h.clear.r - b).abs() < 1e-6);
+        assert_eq!(h.clear.r, h.clear.g);
+        assert_eq!(h.clear.g, h.clear.b);
+    }
+
+    #[test]
+    fn highlight_is_pure_00ff00_and_enables_fill() {
+        let mut h = Context::new(128, 128);
+        h.fill(64);
+        h.highlight();
+        assert_eq!(h.fill, [0.0, 1.0, 0.0, 1.0]); // #00ff00, not a gray level
+        assert!(h.do_fill);
+        h.no_fill();
+        h.highlight(); // re-enables fill, like fill()
+        assert!(h.do_fill);
+        assert_eq!(h.fill, [0.0, 1.0, 0.0, 1.0]);
     }
 }

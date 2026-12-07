@@ -1,8 +1,8 @@
 [package]
-name = "diogenes"
+name = "hipparchia"
 version = "0.1.0"
 edition = "2021"
-description = "Diogenes - creative coding framework (Rust/WebGPU, GIF-only, 128x128 max, 128 gray levels)"
+description = "Hipparchia - creative coding framework (Rust/WebGPU, GIF-only, 128x128 max, 128 gray levels)"
 # Sketches are `.diogenes` files, not `.rs` — each one needs an explicit
 # [[example]] entry with its path (cargo autodiscovery only finds *.rs).
 autoexamples = false
@@ -15,36 +15,24 @@ bytemuck = { version = "1", features = ["derive"] }
 gif = "0.14.2"
 
 [[example]]
-name = "rectangle"
-path = "examples/rectangle.diogenes"
-
-[[example]]
-name = "save_gif"
-path = "examples/save_gif.diogenes"
-
-[[example]]
-name = "transform"
-path = "examples/transform.diogenes"
-
-[[example]]
-name = "random_lines"
-path = "examples/random_lines.diogenes"
-
-[[example]]
-name = "random_distribution"
-path = "examples/random_distribution.diogenes"
-
-[[example]]
-name = "linear_distribution"
-path = "examples/linear_distribution.diogenes"
-
-[[example]]
 name = "circular_distribution"
 path = "examples/circular_distribution.diogenes"
 
 [[example]]
 name = "circular_spiral"
 path = "examples/circular_spiral.diogenes"
+
+[[example]]
+name = "dither_bayer"
+path = "examples/dither_bayer.diogenes"
+
+[[example]]
+name = "dither"
+path = "examples/dither.diogenes"
+
+[[example]]
+name = "gradient"
+path = "examples/gradient.diogenes"
 
 [[example]]
 name = "grid_distribution"
@@ -55,16 +43,20 @@ name = "grid_modulo"
 path = "examples/grid_modulo.diogenes"
 
 [[example]]
-name = "dither"
-path = "examples/dither.diogenes"
+name = "linear_distribution"
+path = "examples/linear_distribution.diogenes"
 
 [[example]]
-name = "dither_bayer"
-path = "examples/dither_bayer.diogenes"
+name = "random_distribution"
+path = "examples/random_distribution.diogenes"
 
 [[example]]
-name = "gradient"
-path = "examples/gradient.diogenes"
+name = "random_lines"
+path = "examples/random_lines.diogenes"
+
+[[example]]
+name = "rectangle"
+path = "examples/rectangle.diogenes"
 
 [[example]]
 name = "ref_background"
@@ -99,6 +91,10 @@ name = "ref_fill"
 path = "examples/ref_fill.diogenes"
 
 [[example]]
+name = "ref_highlight"
+path = "examples/ref_highlight.diogenes"
+
+[[example]]
 name = "ref_frame_count"
 path = "examples/ref_frame_count.diogenes"
 
@@ -113,6 +109,14 @@ path = "examples/ref_line.diogenes"
 [[example]]
 name = "ref_map"
 path = "examples/ref_map.diogenes"
+
+[[example]]
+name = "ref_mouse_x"
+path = "examples/ref_mouse_x.diogenes"
+
+[[example]]
+name = "ref_mouse_y"
+path = "examples/ref_mouse_y.diogenes"
 
 [[example]]
 name = "ref_no_fill"
@@ -205,3 +209,35 @@ path = "examples/ref_translate.diogenes"
 [[example]]
 name = "ref_width"
 path = "examples/ref_width.diogenes"
+
+[[example]]
+name = "save_gif"
+path = "examples/save_gif.diogenes"
+
+[[example]]
+name = "transform"
+path = "examples/transform.diogenes"
+
+[[example]]
+name = "ref_println"
+path = "examples/ref_println.diogenes"
+
+[[example]]
+name = "variables"
+path = "examples/variables.diogenes"
+
+[[example]]
+name = "conditionals"
+path = "examples/conditionals.diogenes"
+
+[[example]]
+name = "for_loop"
+path = "examples/for_loop.diogenes"
+
+[[example]]
+name = "custom_functions"
+path = "examples/custom_functions.diogenes"
+
+[[example]]
+name = "ref_mouse_pressed"
+path = "examples/ref_mouse_pressed.diogenes"

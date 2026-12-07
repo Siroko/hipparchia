@@ -7,6 +7,7 @@
   <meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ .Site.Params.description }}{{ end }}">
   {{- $css := resources.Get "css/main.css" }}
   {{- if $css }}<link rel="stylesheet" href="{{ $css.RelPermalink }}">{{ end }}
+  <script src="/js/copy.js" defer></script>
 </head>
 <body>
   <header class="site-header">

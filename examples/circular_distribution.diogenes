@@ -11,44 +11,44 @@
 //! - radians(i * step) -> (i * step).to_radians(); the whole ring additionally
 //!   rotates by frame_count so the GIF shows movement
 //! - fill(#f1f1f1) -> gray level 120, background(0) -> gray level 0
-//! - dur(60) stops the sketch after 60 frames; save_gif(15, 60) records them
+//! - dur(60) stops the sketch after 60 frames; save_gif(15, 60, GifMode::EveryFrame) records them
 
-use diogenes::prelude::*;
+use hipparchia::prelude::*;
 
 struct CircularDistribution;
 
 impl Sketch for CircularDistribution {
-    fn setup(&mut self, d: &mut Context) {
-        d.size(900, 900); // canvas/GIF clamped to 128x128
-        d.zoom(900.0 / MAX_SIZE as f32); // window: 900x900 preview
-        d.dur(60); // stop after 60 frames
-        d.save_gif(15, 60); // -> circular_distribution-1.gif
+    fn setup(&mut self, h: &mut Context) {
+        h.size(900, 900); // canvas/GIF clamped to 128x128
+        h.zoom(900.0 / MAX_SIZE as f32); // window: 900x900 preview
+        h.dur(60); // stop after 60 frames
+        h.save_gif(15, 60, GifMode::EveryFrame); // -> circular_distribution-1.gif
     }
 
-    fn draw(&mut self, d: &mut Context) {
+    fn draw(&mut self, h: &mut Context) {
         let s = MAX_SIZE as f32 / 900.0; // 900px original -> 128px canvas
 
-        d.background(0); // black
+        h.background(0); // black
 
         let amount = 24.0;
         let step = 360.0 / amount;
 
-        d.push();
-        d.translate(d.width as f32 / 2.0, d.height as f32 / 2.0);
-        d.no_stroke();
+        h.push();
+        h.translate(h.width as f32 / 2.0, h.height as f32 / 2.0);
+        h.no_stroke();
 
         for i in 0..24 {
-            d.fill(120); // #f1f1f1 as gray level
-            d.push();
+            h.fill(120); // #f1f1f1 as gray level
+            h.push();
             // radians(i * step), plus frame_count for the animation
-            d.rotate((i as f32 * step + d.frame_count as f32).to_radians());
-            d.ellipse(0.0, 300.0 * s, 70.0 * s, 70.0 * s);
-            d.pop();
+            h.rotate((i as f32 * step + h.frame_count as f32).to_radians());
+            h.ellipse(0.0, 300.0 * s, 70.0 * s, 70.0 * s);
+            h.pop();
         }
-        d.pop();
+        h.pop();
     }
 }
 
 fn main() {
-    diogenes::run(CircularDistribution);
+    hipparchia::run(CircularDistribution);
 }

@@ -1,20 +1,21 @@
 //! Math helpers, Processing-style free functions. They are re-exported at the
 //! crate root and in [`crate::prelude`], so sketches can call them directly.
-//! Angles are in radians, matching [`Context::rotate`](crate::Context::rotate).
+//! Angles are in **degrees** (converted to radians internally);
+//! [`Context::rotate`](crate::Context::rotate) still takes radians.
 
-/// Sine of `x` radians.
+/// Sine of `x` degrees.
 pub fn sin(x: f32) -> f32 {
-    x.sin()
+    x.to_radians().sin()
 }
 
-/// Cosine of `x` radians.
+/// Cosine of `x` degrees.
 pub fn cos(x: f32) -> f32 {
-    x.cos()
+    x.to_radians().cos()
 }
 
-/// Tangent of `x` radians.
+/// Tangent of `x` degrees.
 pub fn tan(x: f32) -> f32 {
-    x.tan()
+    x.to_radians().tan()
 }
 
 /// Linearly remap `value` from the range `[from_min, from_max]` into
@@ -28,15 +29,15 @@ pub fn map(value: f32, from_min: f32, from_max: f32, to_min: f32, to_max: f32) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::f32::consts::{FRAC_PI_2, PI};
 
     #[test]
-    fn trig_basics() {
+    fn trig_takes_degrees() {
         assert_eq!(sin(0.0), 0.0);
         assert_eq!(cos(0.0), 1.0);
         assert_eq!(tan(0.0), 0.0);
-        assert!((sin(FRAC_PI_2) - 1.0).abs() < 1e-6);
-        assert!((cos(PI) + 1.0).abs() < 1e-6);
+        assert!((sin(90.0) - 1.0).abs() < 1e-6);
+        assert!((cos(180.0) + 1.0).abs() < 1e-6);
+        assert!((tan(45.0) - 1.0).abs() < 1e-6);
     }
 
     #[test]

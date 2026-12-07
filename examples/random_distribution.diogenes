@@ -11,30 +11,30 @@
 //!   scaled by 128/900 to keep the composition proportional
 //! - background(0) -> gray level 0; the default fill (white, 127) and 1px black
 //!   stroke match the Processing defaults, so no fill/stroke calls are needed
-//! - dur(60) stops the sketch after 60 frames; save_gif(15, 60) records them
+//! - dur(60) stops the sketch after 60 frames; save_gif(15, 60, GifMode::EveryFrame) records them
 
-use diogenes::prelude::*;
+use hipparchia::prelude::*;
 
 struct RandomDistribution;
 
 impl Sketch for RandomDistribution {
-    fn setup(&mut self, d: &mut Context) {
-        d.size(900, 900); // canvas/GIF clamped to 128x128
-        d.zoom(900.0 / MAX_SIZE as f32); // window: 900x900 preview
-        d.dur(60); // stop the sketch after 60 frames
-        d.save_gif(15, 60); // -> random_distribution-1.gif
+    fn setup(&mut self, h: &mut Context) {
+        h.size(900, 900); // canvas/GIF clamped to 128x128
+        h.zoom(900.0 / MAX_SIZE as f32); // window: 900x900 preview
+        h.dur(60); // stop the sketch after 60 frames
+        h.save_gif(15, 60, GifMode::EveryFrame); // -> random_distribution-1.gif
     }
 
-    fn draw(&mut self, d: &mut Context) {
+    fn draw(&mut self, h: &mut Context) {
         let s = MAX_SIZE as f32 / 900.0; // 900px original -> 128px canvas
 
-        d.background(0); // black
+        h.background(0); // black
 
         // for (int i = 0; i < 10; i++) { ellipse(random(width), random(height), 50, 50); }
         for _ in 0..10 {
-            d.ellipse(
-                random_max(d.width as f32),
-                random_max(d.height as f32),
+            h.ellipse(
+                random_max(h.width as f32),
+                random_max(h.height as f32),
                 50.0 * s, // ellipse width
                 50.0 * s, // ellipse height
             );
@@ -43,5 +43,5 @@ impl Sketch for RandomDistribution {
 }
 
 fn main() {
-    diogenes::run(RandomDistribution);
+    hipparchia::run(RandomDistribution);
 }

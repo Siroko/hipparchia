@@ -10,8 +10,8 @@ description: "Dithering algorithm used by dither(): error diffusion or ordered m
 | `DitherAlgorithm::Bayer` | Ordered dithering with a 4x4 Bayer matrix: each pixel is compared against a threshold from the matrix. Regular, crosshatch-like pattern, no error accumulation. |
 
 ```rust
-use diogenes::prelude::*;
+use hipparchia::prelude::*;
 
-d.dither(DitherAlgorithm::Floyd, 3);
-d.dither(DitherAlgorithm::Bayer, 16);
+h.dither(DitherAlgorithm::Floyd, 3);
+h.dither(DitherAlgorithm::Bayer, 16);
 ```

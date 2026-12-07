@@ -14,4 +14,7 @@ arguments:
   - name: frames
     typ: u64
     desc: "number of frames"
+  - name: mode
+    typ: GifMode
+    desc: "EveryFrame or OnKey (\"s\" key in the window)"
 ---

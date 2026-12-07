@@ -1,4 +1,4 @@
-/* Diogenes docs — barebone styling with Suisse Int'l / Suisse Int'l Mono */
+/* Hipparchia docs — barebone styling with Suisse Int'l / Suisse Int'l Mono */
 
 @font-face {
   font-family: 'Suisse Int’l';
@@ -138,6 +138,24 @@ pre {
 }
 
 pre code { background: none; padding: 0; }
+
+/* code blocks wrapped by static/js/copy.js get a small copy button top right */
+.code-wrap { position: relative; }
+.code-wrap pre { margin: 0; }
+.copy-btn {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  font: inherit;
+  font-size: 0.72rem;
+  padding: 0.1rem 0.5rem;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.copy-btn:hover { border-color: var(--fg); }
 
 table {
   border-collapse: collapse;

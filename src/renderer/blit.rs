@@ -47,11 +47,11 @@ impl Blit {
     /// Create the blit pipeline for the surface `format`.
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("diogenes-blit-shader"),
+            label: Some("hipparchia-blit-shader"),
             source: wgpu::ShaderSource::Wgsl(BLIT_SHADER.into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("diogenes-blit-layout"),
+            label: Some("hipparchia-blit-layout"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -72,12 +72,12 @@ impl Blit {
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("diogenes-blit-pipeline-layout"),
+            label: Some("hipparchia-blit-pipeline-layout"),
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("diogenes-blit-pipeline"),
+            label: Some("hipparchia-blit-pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -103,7 +103,7 @@ impl Blit {
         });
         // nearest neighbor: zoom stays crisp/pixelated
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("diogenes-blit-sampler"),
+            label: Some("hipparchia-blit-sampler"),
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
@@ -120,7 +120,7 @@ impl Blit {
         dst: &wgpu::TextureView,
     ) {
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("diogenes-blit-bind-group"),
+            label: Some("hipparchia-blit-bind-group"),
             layout: &self.layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(src) },
@@ -128,7 +128,7 @@ impl Blit {
             ],
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("diogenes-blit-pass"),
+            label: Some("hipparchia-blit-pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: dst,
                 resolve_target: None,

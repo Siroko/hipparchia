@@ -17,9 +17,9 @@ arguments:
 | `EllipseMode::Corners` | `(x, y)` and `(w, h)` = opposite corners of the bounding box |
 
 ```rust
-use diogenes::prelude::*;
+use hipparchia::prelude::*;
 
-d.ellipse_mode(EllipseMode::Radius); // ellipseMode(RADIUS)
-d.ellipse(64.0, 64.0, 10.0, 5.0);    // center (64, 64), radii 10 / 5
-d.circle(64.0, 64.0, 10.0);          // circle() follows ellipse_mode too
+h.ellipse_mode(EllipseMode::Radius); // ellipseMode(RADIUS)
+h.ellipse(64.0, 64.0, 10.0, 5.0);    // center (64, 64), radii 10 / 5
+h.circle(64.0, 64.0, 10.0);          // circle() follows ellipse_mode too
 ```

@@ -103,22 +103,22 @@ mod tests {
 
     #[test]
     fn mode_setters_update_context_state() {
-        let mut d = Context::new(128, 128);
-        assert_eq!(d.rect_mode, RectMode::Corner); // Processing default
-        assert_eq!(d.ellipse_mode, EllipseMode::Center); // Processing default
-        d.rect_mode(RectMode::Center);
-        d.ellipse_mode(EllipseMode::Radius);
-        assert_eq!(d.rect_mode, RectMode::Center);
-        assert_eq!(d.ellipse_mode, EllipseMode::Radius);
+        let mut h = Context::new(128, 128);
+        assert_eq!(h.rect_mode, RectMode::Corner); // Processing default
+        assert_eq!(h.ellipse_mode, EllipseMode::Center); // Processing default
+        h.rect_mode(RectMode::Center);
+        h.ellipse_mode(EllipseMode::Radius);
+        assert_eq!(h.rect_mode, RectMode::Center);
+        assert_eq!(h.ellipse_mode, EllipseMode::Radius);
     }
 
     #[test]
     fn square_respects_rect_mode() {
-        let mut d = Context::new(128, 128);
-        d.no_stroke();
-        d.rect_mode(RectMode::Center);
-        d.square(64.0, 64.0, 10.0); // -> rect corner form (59, 59, 10, 10)
-        let (_, fills, _) = d.take_commands();
+        let mut h = Context::new(128, 128);
+        h.no_stroke();
+        h.rect_mode(RectMode::Center);
+        h.square(64.0, 64.0, 10.0); // -> rect corner form (59, 59, 10, 10)
+        let (_, fills, _) = h.take_commands();
         assert_eq!(fills.len(), 6);
         assert_eq!(fills[0].pos, [59.0, 59.0]); // top-left corner
         assert_eq!(fills[2].pos, [69.0, 69.0]); // bottom-right corner
@@ -126,11 +126,11 @@ mod tests {
 
     #[test]
     fn circle_respects_ellipse_mode() {
-        let mut d = Context::new(128, 128);
-        d.no_stroke();
-        d.ellipse_mode(EllipseMode::Radius);
-        d.circle(64.0, 64.0, 10.0); // radius 10 -> center (64, 64), r = 10
-        let (_, fills, _) = d.take_commands();
+        let mut h = Context::new(128, 128);
+        h.no_stroke();
+        h.ellipse_mode(EllipseMode::Radius);
+        h.circle(64.0, 64.0, 10.0); // radius 10 -> center (64, 64), r = 10
+        let (_, fills, _) = h.take_commands();
         // first rim vertex of the fan is at angle 0: (cx + r, cy)
         assert_eq!(fills[1].pos, [74.0, 64.0]);
     }

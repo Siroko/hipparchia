@@ -1,22 +1,22 @@
 //! Demo for `translate`: a square moving across the canvas with frame_count.
 //! Run: cargo run --example ref_translate -> ref_translate-1.gif (128x128, 30 frames @ 15 fps)
-use diogenes::prelude::*;
+use hipparchia::prelude::*;
 struct RefTranslate;
 impl Sketch for RefTranslate {
-    fn setup(&mut self, d: &mut Context) {
-        d.size(128, 128);
-        d.dur(30);
-        d.save_gif(15, 30);
+    fn setup(&mut self, h: &mut Context) {
+        h.size(128, 128);
+        h.dur(30);
+        h.save_gif(15, 30, GifMode::EveryFrame);
     }
-    fn draw(&mut self, d: &mut Context) {
-        d.background(120);
-        d.no_stroke();
-        d.fill(0);
-        let x = 8.0 + (d.frame_count as f32 * 3.5 % 104.0);
-        d.push();
-        d.translate(x, 64.0);
-        d.rect(-10.0, -10.0, 20.0, 20.0);
-        d.pop();
+    fn draw(&mut self, h: &mut Context) {
+        h.background(120);
+        h.no_stroke();
+        h.fill(0);
+        let x = 8.0 + (h.frame_count as f32 * 3.5 % 104.0);
+        h.push();
+        h.translate(x, 64.0);
+        h.rect(-10.0, -10.0, 20.0, 20.0);
+        h.pop();
     }
 }
-fn main() { diogenes::run(RefTranslate); }
+fn main() { hipparchia::run(RefTranslate); }

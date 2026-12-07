@@ -3,6 +3,17 @@
 
 use crate::context::Context;
 
+/// When GIF frames are recorded: every rendered frame, or only frames the user
+/// captures by pressing **s** in the sketch window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GifMode {
+    /// Record every frame (the default).
+    EveryFrame,
+    /// Record only when the user presses "s" in the sketch window. Headless
+    /// runs have no keyboard, so they fall back to recording every frame.
+    OnKey,
+}
+
 /// State of an active GIF recording started with [`Context::save_gif`].
 /// The encoder is created lazily on the first frame so the GIF size follows
 /// the canvas size at draw time, not at `save_gif` time.
@@ -13,6 +24,8 @@ pub(crate) struct GifRecording {
     pub fps: u16,
     /// Frames left to record; the recording ends when this reaches 0.
     pub remaining: u64,
+    /// When frames are recorded (every frame vs. on "s" key press).
+    pub mode: GifMode,
     /// File writer, handed to the encoder on the first frame.
     writer: Option<std::io::BufWriter<std::fs::File>>,
     /// GIF encoder, created on the first recorded frame.
@@ -25,20 +38,25 @@ impl Context {
     /// `<sketch>-1.gif`, `<sketch>-2.gif`, ... in the working directory (first
     /// free suffix wins). Call once, typically in `setup`. The file is
     /// finished once all frames are recorded.
-    pub fn save_gif(&mut self, fps: u16, frames: u64) {
+    ///
+    /// `mode` selects when frames are captured: [`GifMode::EveryFrame`] records
+    /// every rendered frame; [`GifMode::OnKey`] records a frame only when the
+    /// user presses "s" in the sketch window (headless runs record every frame).
+    pub fn save_gif(&mut self, fps: u16, frames: u64, mode: GifMode) {
         let path = next_gif_path_in(".", &self.sketch_name);
-        if let Err(e) = self.save_gif_to(&path, fps, frames) {
+        if let Err(e) = self.save_gif_to(&path, fps, frames, mode) {
             eprintln!("save_gif: {e}");
         }
     }
 
     /// Like [`Context::save_gif`], but with an explicit output path.
-    pub fn save_gif_to(&mut self, path: &str, fps: u16, frames: u64) -> std::io::Result<()> {
+    pub fn save_gif_to(&mut self, path: &str, fps: u16, frames: u64, mode: GifMode) -> std::io::Result<()> {
         let file = std::fs::File::create(path)?;
         self.gif = Some(GifRecording {
             path: path.to_string(),
             fps: fps.max(1),
             remaining: frames,
+            mode,
             writer: Some(std::io::BufWriter::new(file)),
             encoder: None,
         });
@@ -52,6 +70,22 @@ impl Context {
 
     pub(crate) fn gif_path(&self) -> Option<String> {
         self.gif.as_ref().map(|g| g.path.clone())
+    }
+
+    /// The recording mode of the active GIF recording, if any.
+    pub(crate) fn gif_mode(&self) -> Option<GifMode> {
+        self.gif.as_ref().map(|g| g.mode)
+    }
+
+    /// Mark that the user pressed "s": the next rendered frame is recorded
+    /// (only relevant for [`GifMode::OnKey`] recordings).
+    pub(crate) fn request_gif_frame(&mut self) {
+        self.gif_frame_requested = true;
+    }
+
+    /// Take (and clear) a pending "s" key frame request.
+    pub(crate) fn take_gif_frame_request(&mut self) -> bool {
+        std::mem::take(&mut self.gif_frame_requested)
     }
 
     /// Encode one rendered frame (RGBA8) into the GIF. Returns `true` when the
@@ -119,7 +153,7 @@ mod tests {
 
     #[test]
     fn gif_paths_get_running_suffix() {
-        let dir = std::env::temp_dir().join(format!("diogenes-gifname-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("hipparchia-gifname-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let d = dir.to_str().unwrap();
         assert_eq!(next_gif_path_in(d, "random_lines"), format!("{d}/random_lines-1.gif"));

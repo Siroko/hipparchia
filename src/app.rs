@@ -24,16 +24,16 @@ pub fn run_window<S: Sketch + 'static>(mut sketch: S) {
     event_loop.set_control_flow(ControlFlow::Poll);
 
     // setup runs before the window exists, so size()/zoom()/save_gif() apply
-    let mut d = Context::new(MAX_SIZE, MAX_SIZE);
-    d.sketch_name = crate::sketch_name::<S>();
-    sketch.setup(&mut d);
-    if let Some((w, h)) = d.take_pending_size() {
-        d.set_canvas(w, h);
+    let mut h = Context::new(MAX_SIZE, MAX_SIZE);
+    h.sketch_name = crate::sketch_name::<S>();
+    sketch.setup(&mut h);
+    if let Some((cw, ch)) = h.take_pending_size() {
+        h.set_canvas(cw, ch);
     }
 
     let mut app = App {
         sketch,
-        d,
+        h,
         window: None,
         surface: None,
         device: None,
@@ -48,7 +48,7 @@ pub fn run_window<S: Sketch + 'static>(mut sketch: S) {
 
 struct App<S: Sketch> {
     sketch: S,
-    d: Context,
+    h: Context,
     window: Option<Arc<Window>>,
     surface: Option<wgpu::Surface<'static>>,
     device: Option<wgpu::Device>,
@@ -68,11 +68,11 @@ impl<S: Sketch> App<S> {
         // would make the compositor downscale the window -> blurry pixels.
         // The surface is configured from window.inner_size() (physical), so
         // the nearest-neighbor blit always lands on exact device pixels.
-        let (ww, wh) = self.d.window_size();
+        let (ww, wh) = self.h.window_size();
         let window = event_loop
             .create_window(
                 Window::default_attributes()
-                    .with_title("Diogenes")
+                    .with_title("Hipparchia")
                     .with_inner_size(LogicalSize::new(ww as f64, wh as f64))
                     .with_resizable(false),
             )
@@ -90,7 +90,7 @@ impl<S: Sketch> App<S> {
         }))
         .expect("no suitable GPU adapter found");
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("diogenes-device"),
+            label: Some("hipparchia-device"),
             required_features: wgpu::Features::empty(),
             required_limits: wgpu::Limits::default(),
             memory_hints: wgpu::MemoryHints::default(),
@@ -120,7 +120,7 @@ impl<S: Sketch> App<S> {
 
         self.scene = Some(Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm));
         self.blit = Some(Blit::new(&device, format));
-        self.offscreen = Some(Offscreen::new(&device, self.d.canvas));
+        self.offscreen = Some(Offscreen::new(&device, self.h.canvas));
         self.config = Some(config);
         self.queue = Some(queue);
         self.device = Some(device);
@@ -144,12 +144,18 @@ impl<S: Sketch> App<S> {
 
         // one frame: count up, stop if dur() length is reached, let the sketch
         // record geometry
-        self.d.frame_count += 1;
-        self.d.check_duration();
-        self.sketch.draw(&mut self.d);
-        let (clear, fills, strokes) = self.d.take_commands();
-        let (cw, ch) = self.d.canvas;
-        let recording = self.d.is_recording_gif();
+        self.h.frame_count += 1;
+        self.h.check_duration();
+        self.sketch.draw(&mut self.h);
+        let (clear, fills, strokes) = self.h.take_commands();
+        let (cw, ch) = self.h.canvas;
+        // record this frame if a recording is active and its mode allows it:
+        // EveryFrame records always, OnKey only after an "s" key press
+        let recording = self.h.is_recording_gif()
+            && match self.h.gif_mode() {
+                Some(crate::gif::GifMode::OnKey) => self.h.take_gif_frame_request(),
+                _ => true,
+            };
 
         let frame = match surface.get_current_texture() {
             Ok(frame) => frame,
@@ -162,10 +168,10 @@ impl<S: Sketch> App<S> {
         };
         let surface_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-        let dither_cfg = self.d.dither;
+        let dither_cfg = self.h.dither;
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("diogenes-frame-encoder"),
+            label: Some("hipparchia-frame-encoder"),
         });
         // 1) scene at canvas size into the offscreen target (this is what the
         //    GIF records — unaffected by zoom)
@@ -213,14 +219,14 @@ impl<S: Sketch> App<S> {
             );
 
             if recording {
-                let path = self.d.gif_path().unwrap_or_default();
-                if self.d.record_gif_frame(cw, ch, &rgba) {
-                    println!("GIF saved: {path} ({cw}x{ch}, {} frames)", self.d.frame_count);
+                let path = self.h.gif_path().unwrap_or_default();
+                if self.h.record_gif_frame(cw, ch, &rgba) {
+                    println!("GIF saved: {path} ({cw}x{ch}, {} frames)", self.h.frame_count);
                 }
             }
 
             let mut blit_encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("diogenes-blit-encoder"),
+                label: Some("hipparchia-blit-encoder"),
             });
             blit.render(device, &mut blit_encoder, &offscreen.view, &surface_view);
             queue.submit([blit_encoder.finish()]);
@@ -235,9 +241,9 @@ impl<S: Sketch> App<S> {
             if recording {
                 match offscreen.map_readback(device) {
                     Ok(rgba) => {
-                        let path = self.d.gif_path().unwrap_or_default();
-                        if self.d.record_gif_frame(cw, ch, &rgba) {
-                            println!("GIF saved: {path} ({cw}x{ch}, {} frames)", self.d.frame_count);
+                        let path = self.h.gif_path().unwrap_or_default();
+                        if self.h.record_gif_frame(cw, ch, &rgba) {
+                            println!("GIF saved: {path} ({cw}x{ch}, {} frames)", self.h.frame_count);
                         }
                     }
                     Err(e) => eprintln!("save_gif: readback failed: {e}"),
@@ -260,9 +266,30 @@ impl<S: Sketch> ApplicationHandler for App<S> {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::MouseInput { state, .. } => {
+                // any mouse button press/release updates h.mouse_pressed
+                self.h.mouse_pressed = state == winit::event::ElementState::Pressed;
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                // "s" captures the current frame into an active OnKey GIF recording
+                if event.state == winit::event::ElementState::Pressed
+                    && event.logical_key == winit::keyboard::Key::Character("s".into())
+                {
+                    self.h.request_gif_frame();
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                // physical window pixels -> canvas coordinates (HiDPI-safe via
+                // the real inner size); stored in h.mouse_x / h.mouse_y
+                if let Some(window) = &self.window {
+                    let size = window.inner_size();
+                    self.h
+                        .set_mouse_physical(position.x, position.y, size.width, size.height);
+                }
+            }
             WindowEvent::RedrawRequested => {
                 self.render_frame();
-                if self.d.should_exit {
+                if self.h.should_exit {
                     event_loop.exit();
                 }
             }

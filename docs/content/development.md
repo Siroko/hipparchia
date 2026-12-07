@@ -1,6 +1,6 @@
 ---
 title: "Development"
-description: "Project structure, architecture, adding commands and sketches, tests, docs. For working on Diogenes itself."
+description: "Project structure, architecture, adding commands and sketches, tests, docs. For working on Hipparchia itself."
 ---
 
 For working on the framework itself — not needed for writing sketches.
@@ -29,7 +29,7 @@ For working on the framework itself — not needed for writing sketches.
 
 The `Context` API is split by category into one `impl Context` block per
 module; the `Context` struct itself (all fields) lives only in `context.rs`.
-Sketches import everything they need with `use diogenes::prelude::*;`.
+Sketches import everything they need with `use hipparchia::prelude::*;`.
 
 ## Adding a sketch (`.diogenes` files)
 
@@ -59,7 +59,7 @@ Then `cargo run --example my_sketch` works.
 
 ## How it works
 
-`diogenes::run()` opens a winit window (logical size = `canvas * zoom`, so
+`hipparchia::run()` opens a winit window (logical size = `canvas * zoom`, so
 HiDPI displays keep sharp pixels), creates a wgpu surface, calls `setup()`
 once and then `draw()` once per frame. The draw calls land as vertices (pixel
 coordinates + gray level) in a buffer; a WGSL shader converts them to clip
@@ -71,7 +71,7 @@ palette). Gray level `g` is rendered as intensity `g / 127`. `dither()` is a
 CPU post-process between readback and GIF encoding (and the write-back into
 the canvas texture for the window).
 
-`diogenes::run_headless(sketch, path, fps, frames)` runs the same pipeline
+`hipparchia::run_headless(sketch, path, fps, frames)` runs the same pipeline
 without a window — used by the automated tests and for CI.
 
 ## Tests

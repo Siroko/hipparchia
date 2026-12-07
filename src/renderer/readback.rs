@@ -20,7 +20,7 @@ impl Offscreen {
     pub(crate) fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
         let (width, height) = size;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("diogenes-offscreen-target"),
+            label: Some("hipparchia-offscreen-target"),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
@@ -37,7 +37,7 @@ impl Offscreen {
         let bytes_per_row =
             (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("diogenes-readback"),
+            label: Some("hipparchia-readback"),
             size: (bytes_per_row * height) as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
@@ -109,7 +109,7 @@ pub(crate) fn render_to_rgba(
 ) -> Result<Vec<u8>, String> {
     let offscreen = Offscreen::new(device, size);
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("diogenes-offscreen-encoder"),
+        label: Some("hipparchia-offscreen-encoder"),
     });
     renderer.render(device, queue, &mut encoder, &offscreen.view, size, clear, fills, strokes);
     offscreen.encode_copy(&mut encoder);

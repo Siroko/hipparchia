@@ -10,4 +10,7 @@ arguments:
   - name: frames
     typ: u64
     desc: "number of frames"
+  - name: mode
+    typ: GifMode
+    desc: "EveryFrame records every frame; OnKey records a frame only when \"s\" is pressed in the window (headless: every frame)"
 ---

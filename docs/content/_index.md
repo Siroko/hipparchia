@@ -1,10 +1,10 @@
 ---
-title: "Diogenes"
+title: "Hipparchia"
 description: "Creative coding framework (Rust/WebGPU): sketch window always on, optional GIF export, canvas max 128x128, 128 gray levels."
 ---
 
-Diogenes is a creative coding framework in **Rust** with **WebGPU** rendering.
-A sketch implements `setup()` and `draw()`; `diogenes::run()` always opens a
+Hipparchia is a creative coding framework in **Rust** with **WebGPU** rendering.
+A sketch implements `setup()` and `draw()`; `hipparchia::run()` always opens a
 **sketch window** showing the live canvas. If the sketch calls `save_gif(...)`
 in `setup`, an animated GIF is exported in parallel.
 
@@ -14,15 +14,15 @@ These are deliberate design constraints of the framework, not bugs:
 
 ### Size
 
-- Canvas and exported GIF are at most **128 x 128 px** (`diogenes::MAX_SIZE`).
+- Canvas and exported GIF are at most **128 x 128 px** (`hipparchia::MAX_SIZE`).
   `size(w, h)` is clamped to that.
-- `d.zoom(factor)` only scales the preview **window** (`canvas * factor`,
+- `h.zoom(factor)` only scales the preview **window** (`canvas * factor`,
   pixelated). It never changes the canvas or the GIF size.
 
 ### Color
 
 - **128 gray levels** only: 0 (black) ..= 127 (white), via
-  `diogenes::GRAY_LEVELS`. There is no color API — `fill`/`stroke`/`background`
+  `hipparchia::GRAY_LEVELS`. There is no color API — `fill`/`stroke`/`background`
   take a single `u8` gray level (values > 127 are clamped).
 - Gray level `g` is rendered as intensity `g / 127`.
 - `dither(algorithm, colors)` post-processes each frame and quantizes the
@@ -30,14 +30,15 @@ These are deliberate design constraints of the framework, not bugs:
 
 ### Output
 
-- The sketch **window** (WebGPU surface) is always shown by `diogenes::run()`;
-  a display is required for `run`. Use `diogenes::run_headless(...)` for
+- The sketch **window** (WebGPU surface) is always shown by `hipparchia::run()`;
+  a display is required for `run`. Use `hipparchia::run_headless(...)` for
   display-less environments (also used by the automated tests).
-- **GIF export only** — there is no PNG/frame-sequence output. `save_gif(fps,
-  frames)` names the file after the sketch with a running suffix
-  (`<sketch>-1.gif`, `<sketch>-2.gif`, ...); `save_gif_to(path, ...)` uses an
-  explicit path.
-- A sketch runs until the window is closed, `d.exit()` is called, or the
+- **GIF export only** — there is no PNG/frame-sequence output. `save_gif(fps, frames, mode)`
+  names the file after the sketch with a running suffix
+  (`<sketch>-1.gif`, `<sketch>-2.gif`, ...); `save_gif_to(path, fps, frames, mode)` uses an
+  explicit path. `mode` is `GifMode::EveryFrame` (record every frame) or
+  `GifMode::OnKey` (record a frame only when "s" is pressed in the window).
+- A sketch runs until the window is closed, `h.exit()` is called, or the
   length set with `dur(frames)` in setup is reached.
 
 ### Rendering / geometry

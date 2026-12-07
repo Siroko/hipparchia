@@ -24,6 +24,15 @@ pub struct Context {
     pub height: u32,
     /// Number of the current frame, starts at 1 and counts up every frame.
     pub frame_count: u64,
+    /// Mouse cursor X in canvas coordinates (0..=width), updated from window
+    /// cursor movement. Starts at 0.0; in headless runs (no window) it stays 0.0.
+    pub mouse_x: f32,
+    /// Mouse cursor Y in canvas coordinates (0..=height), updated from window
+    /// cursor movement. Starts at 0.0; in headless runs (no window) it stays 0.0.
+    pub mouse_y: f32,
+    /// Whether a mouse button is currently pressed in the window. Starts at
+    /// `false`; in headless runs (no window) it stays `false`.
+    pub mouse_pressed: bool,
 
     /// Current fill color (linear RGBA, achromatic — see `color`).
     pub(crate) fill: [f32; 4],
@@ -66,6 +75,9 @@ pub struct Context {
     pub(crate) duration: Option<u64>,
     /// Active dithering (algorithm + color count 2..=16), set by `dither()`.
     pub(crate) dither: Option<(DitherAlgorithm, u8)>,
+    /// Set by the window runner when "s" is pressed: record the next frame
+    /// into an active [`crate::gif::GifMode::OnKey`] GIF recording.
+    pub(crate) gif_frame_requested: bool,
 }
 
 impl Context {
@@ -77,6 +89,9 @@ impl Context {
             width: canvas.0,
             height: canvas.1,
             frame_count: 0,
+            mouse_x: 0.0,
+            mouse_y: 0.0,
+            mouse_pressed: false,
             fill: crate::color::gray_color(crate::GRAY_LEVELS - 1),
             stroke: crate::color::gray_color(0),
             stroke_weight: 1.0,
@@ -96,6 +111,7 @@ impl Context {
             should_exit: false,
             duration: None,
             dither: None,
+            gif_frame_requested: false,
         }
     }
 
@@ -103,6 +119,13 @@ impl Context {
     /// headless loop ends) and a running GIF recording is finalized.
     pub fn exit(&mut self) {
         self.should_exit = true;
+    }
+
+    /// Print a message to stdout, like Processing's `println`. Called from
+    /// `draw` it prints once per frame — call it in `setup` or guard it with
+    /// `frame_count`.
+    pub fn println(&mut self, msg: impl std::fmt::Display) {
+        println!("{msg}");
     }
 
     /// Set the sketch length in frames. Once `frame_count` reaches `frames`,
@@ -158,6 +181,18 @@ impl Context {
         self.pending_size.take()
     }
 
+    /// Store a physical window cursor position as canvas coordinates in
+    /// `mouse_x`/`mouse_y` (called by the window runner on cursor movement).
+    /// `win_w`/`win_h` is the window's inner size in physical pixels; scaling
+    /// by the actual window size (not the zoom factor) keeps the mapping
+    /// correct on HiDPI displays.
+    pub(crate) fn set_mouse_physical(&mut self, px: f64, py: f64, win_w: u32, win_h: u32) {
+        let sx = win_w as f64 / self.canvas.0.max(1) as f64;
+        let sy = win_h as f64 / self.canvas.1.max(1) as f64;
+        self.mouse_x = (px / sx) as f32;
+        self.mouse_y = (py / sy) as f32;
+    }
+
     /// Hand the recorded geometry to the renderer and reset for the next frame.
     pub(crate) fn take_commands(&mut self) -> (wgpu::Color, Vec<renderer::Vertex>, Vec<renderer::Vertex>) {
         let clear = self.clear;
@@ -172,35 +207,53 @@ mod tests {
 
     #[test]
     fn canvas_is_clamped_to_max_size() {
-        let mut d = Context::new(800, 600);
-        assert_eq!(d.canvas, (MAX_SIZE, MAX_SIZE));
-        d.size(640, 360);
-        assert_eq!(d.take_pending_size(), Some((MAX_SIZE, MAX_SIZE)));
-        d.size(64, 100);
-        assert_eq!(d.take_pending_size(), Some((64, 100)));
+        let mut h = Context::new(800, 600);
+        assert_eq!(h.canvas, (MAX_SIZE, MAX_SIZE));
+        h.size(640, 360);
+        assert_eq!(h.take_pending_size(), Some((MAX_SIZE, MAX_SIZE)));
+        h.size(64, 100);
+        assert_eq!(h.take_pending_size(), Some((64, 100)));
     }
 
     #[test]
     fn zoom_scales_window_only() {
-        let mut d = Context::new(128, 128);
-        d.zoom(2.0);
+        let mut h = Context::new(128, 128);
+        h.zoom(2.0);
         // canvas/coordinates unchanged ...
-        assert_eq!((d.width, d.height), (128, 128));
-        assert_eq!(d.canvas, (128, 128));
-        assert_eq!(d.transform_point(64.0, 64.0), (64.0, 64.0));
+        assert_eq!((h.width, h.height), (128, 128));
+        assert_eq!(h.canvas, (128, 128));
+        assert_eq!(h.transform_point(64.0, 64.0), (64.0, 64.0));
         // ... only the window grows
-        assert_eq!(d.window_size(), (256, 256));
+        assert_eq!(h.window_size(), (256, 256));
+    }
+
+    #[test]
+    fn mouse_maps_window_to_canvas_coords() {
+        let mut h = Context::new(128, 128);
+        // defaults: no cursor movement yet, no button pressed (headless case too)
+        assert_eq!((h.mouse_x, h.mouse_y), (0.0, 0.0));
+        assert!(!h.mouse_pressed);
+        h.set_canvas(64, 32);
+        // window = canvas * zoom(2): 128x64 physical at scale 1.0
+        h.set_mouse_physical(64.0, 16.0, 128, 64);
+        assert_eq!((h.mouse_x, h.mouse_y), (32.0, 8.0));
+        // HiDPI: same canvas, double-resolution window 256x128
+        h.set_mouse_physical(128.0, 32.0, 256, 128);
+        assert_eq!((h.mouse_x, h.mouse_y), (32.0, 8.0));
+        // window corner maps to the canvas corner
+        h.set_mouse_physical(256.0, 128.0, 256, 128);
+        assert_eq!((h.mouse_x, h.mouse_y), (64.0, 32.0));
     }
 
     #[test]
     fn zoom_applies_after_size() {
-        let mut d = Context::new(128, 128);
-        d.size(64, 64);
-        let (w, h) = d.take_pending_size().unwrap();
-        d.set_canvas(w, h);
-        d.zoom(4.0);
-        assert_eq!(d.canvas, (64, 64));
-        assert_eq!((d.width, d.height), (64, 64)); // sketch coords = canvas
-        assert_eq!(d.window_size(), (256, 256)); // window = canvas * zoom
+        let mut h = Context::new(128, 128);
+        h.size(64, 64);
+        let (cw, ch) = h.take_pending_size().unwrap();
+        h.set_canvas(cw, ch);
+        h.zoom(4.0);
+        assert_eq!(h.canvas, (64, 64));
+        assert_eq!((h.width, h.height), (64, 64)); // sketch coords = canvas
+        assert_eq!(h.window_size(), (256, 256)); // window = canvas * zoom
     }
 }

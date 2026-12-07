@@ -13,8 +13,8 @@ arguments:
 ---
 
 ```rust
-d.dither(DitherAlgorithm::Floyd, 3); // 3 gray levels: black, mid gray, white
-d.dither(DitherAlgorithm::Bayer, 4); // 4 gray levels, ordered pattern
+h.dither(DitherAlgorithm::Floyd, 3); // 3 gray levels: black, mid gray, white
+h.dither(DitherAlgorithm::Bayer, 4); // 4 gray levels, ordered pattern
 ```
 
 Dithering is applied to the offscreen canvas each frame, after drawing and

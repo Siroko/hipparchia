@@ -35,7 +35,7 @@ pub(crate) fn create_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
     .map_err(|e| format!("no wgpu adapter available: {e}"))?;
 
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("diogenes-device"),
+        label: Some("hipparchia-device"),
         required_features: wgpu::Features::empty(),
         required_limits: wgpu::Limits::default(),
         memory_hints: wgpu::MemoryHints::default(),

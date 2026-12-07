@@ -125,10 +125,10 @@ mod tests {
 
     #[test]
     fn rect_vertices_use_current_transform() {
-        let mut d = Context::new(128, 128);
-        d.translate(10.0, 20.0);
-        d.rect(0.0, 0.0, 5.0, 5.0);
-        let (clear, fills, strokes) = d.take_commands();
+        let mut h = Context::new(128, 128);
+        h.translate(10.0, 20.0);
+        h.rect(0.0, 0.0, 5.0, 5.0);
+        let (clear, fills, strokes) = h.take_commands();
         assert_eq!(clear, wgpu::Color::WHITE);
         assert_eq!(fills.len(), 6);
         assert_eq!(fills[0].pos, [10.0, 20.0]);
@@ -138,10 +138,10 @@ mod tests {
 
     #[test]
     fn line_becomes_weighted_quad() {
-        let mut d = Context::new(128, 128);
-        d.stroke_weight(2.0);
-        d.line(0.0, 0.0, 10.0, 0.0);
-        let (_, _, strokes) = d.take_commands();
+        let mut h = Context::new(128, 128);
+        h.stroke_weight(2.0);
+        h.line(0.0, 0.0, 10.0, 0.0);
+        let (_, _, strokes) = h.take_commands();
         assert_eq!(strokes.len(), 6);
         let ys: Vec<f32> = strokes.iter().map(|v| v.pos[1]).collect();
         let xs: Vec<f32> = strokes.iter().map(|v| v.pos[0]).collect();
@@ -152,11 +152,11 @@ mod tests {
     #[test]
     fn zoom_does_not_affect_geometry() {
         // zoom only scales the preview window; canvas coordinates stay as-is
-        let mut d = Context::new(128, 128);
-        d.zoom(2.0);
-        d.stroke_weight(2.0);
-        d.line(0.0, 0.0, 10.0, 0.0);
-        let (_, _, strokes) = d.take_commands();
+        let mut h = Context::new(128, 128);
+        h.zoom(2.0);
+        h.stroke_weight(2.0);
+        h.line(0.0, 0.0, 10.0, 0.0);
+        let (_, _, strokes) = h.take_commands();
         let ys: Vec<f32> = strokes.iter().map(|v| v.pos[1]).collect();
         let xs: Vec<f32> = strokes.iter().map(|v| v.pos[0]).collect();
         assert!(ys.contains(&-1.0) && ys.contains(&1.0));
@@ -165,29 +165,29 @@ mod tests {
 
     #[test]
     fn zero_weight_draws_no_stroke() {
-        let mut d = Context::new(128, 128);
-        d.stroke_weight(0.0);
-        d.line(0.0, 0.0, 10.0, 10.0);
-        let (_, _, strokes) = d.take_commands();
+        let mut h = Context::new(128, 128);
+        h.stroke_weight(0.0);
+        h.line(0.0, 0.0, 10.0, 10.0);
+        let (_, _, strokes) = h.take_commands();
         assert!(strokes.is_empty());
     }
 
     #[test]
     fn ellipse_stroke_is_weighted_quads() {
-        let mut d = Context::new(128, 128);
-        d.no_fill();
-        d.ellipse(64.0, 64.0, 40.0, 20.0);
-        let (_, fills, strokes) = d.take_commands();
+        let mut h = Context::new(128, 128);
+        h.no_fill();
+        h.ellipse(64.0, 64.0, 40.0, 20.0);
+        let (_, fills, strokes) = h.take_commands();
         assert!(fills.is_empty());
         assert_eq!(strokes.len(), 64 * 6); // one quad (6 vertices) per segment
     }
 
     #[test]
     fn circle_is_a_filled_ellipse_fan() {
-        let mut d = Context::new(128, 128);
-        d.no_stroke();
-        d.circle(64.0, 64.0, 40.0);
-        let (_, fills, strokes) = d.take_commands();
+        let mut h = Context::new(128, 128);
+        h.no_stroke();
+        h.circle(64.0, 64.0, 40.0);
+        let (_, fills, strokes) = h.take_commands();
         assert_eq!(fills.len(), 64 * 3); // one triangle per segment
         assert!(strokes.is_empty());
         // fan center is the circle center

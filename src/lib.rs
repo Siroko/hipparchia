@@ -1,8 +1,9 @@
-//! **Diogenes** — creative coding framework in Rust with WebGPU rendering.
+//! **Hipparchia** — creative coding framework in Rust with WebGPU rendering.
 //!
 //! Ground rules: the canvas is at most [`MAX_SIZE`] x [`MAX_SIZE`] pixels and
 //! everything is drawn in **128 gray levels** (0 = black, 127 = white) — no
-//! color. [`run`] always opens a sketch **window** showing the live canvas;
+//! color, with one exception: [`Context::highlight`] fills shapes in pure
+//! green `#00ff00`. [`run`] always opens a sketch **window** showing the live canvas;
 //! [`Context::zoom`] scales that window (preview only). If the sketch calls
 //! [`Context::save_gif`] in `setup`, an animated GIF is exported in parallel
 //! at the unscaled canvas size.
@@ -11,29 +12,29 @@
 //! [`run`]:
 //!
 //! ```no_run
-//! use diogenes::{Context, Sketch};
+//! use hipparchia::{Context, GifMode, Sketch};
 //!
 //! struct Rectangle;
 //!
 //! impl Sketch for Rectangle {
-//!     fn setup(&mut self, d: &mut Context) {
-//!         d.size(128, 128);
-//!         d.save_gif(30, 60); // 60 frames at 30 fps
+//!     fn setup(&mut self, h: &mut Context) {
+//!         h.size(128, 128);
+//!         h.save_gif(30, 60, GifMode::EveryFrame); // 60 frames at 30 fps
 //!     }
-//!     fn draw(&mut self, d: &mut Context) {
-//!         d.background(12);
-//!         d.push();
-//!         d.translate(64.0, 64.0);
-//!         d.rotate(d.frame_count as f32 * 0.05);
-//!         d.fill(100);
-//!         d.stroke(127);
-//!         d.rect(-20.0, -20.0, 40.0, 40.0);
-//!         d.pop();
+//!     fn draw(&mut self, h: &mut Context) {
+//!         h.background(12);
+//!         h.push();
+//!         h.translate(64.0, 64.0);
+//!         h.rotate(h.frame_count as f32 * 0.05);
+//!         h.fill(100);
+//!         h.stroke(127);
+//!         h.rect(-20.0, -20.0, 40.0, 40.0);
+//!         h.pop();
 //!     }
 //! }
 //!
 //! fn main() {
-//!     diogenes::run(Rectangle);
+//!     hipparchia::run(Rectangle);
 //! }
 //! ```
 //!
@@ -59,14 +60,16 @@ mod transform;
 pub use color::StrokeCap;
 pub use context::Context;
 pub use dither::DitherAlgorithm;
+pub use gif::GifMode;
 pub use math::{cos, map, sin, tan};
 pub use modes::{EllipseMode, RectMode};
 pub use random::{random_max, random_range, random_unit};
 
-/// Convenience import for sketches: `use diogenes::prelude::*;`
+/// Convenience import for sketches: `use hipparchia::prelude::*;`
 pub mod prelude {
     pub use crate::color::StrokeCap;
     pub use crate::dither::DitherAlgorithm;
+    pub use crate::gif::GifMode;
     pub use crate::math::{cos, map, sin, tan};
     pub use crate::modes::{EllipseMode, RectMode};
     pub use crate::random::{random_max, random_range, random_unit};
@@ -120,50 +123,50 @@ pub fn run_headless<S: Sketch + 'static>(
 ) -> Result<(), String> {
     let (device, queue) = renderer::create_device()?;
 
-    let mut d = Context::new(MAX_SIZE, MAX_SIZE);
-    d.sketch_name = sketch_name::<S>();
-    sketch.setup(&mut d);
+    let mut h = Context::new(MAX_SIZE, MAX_SIZE);
+    h.sketch_name = sketch_name::<S>();
+    sketch.setup(&mut h);
     // apply a size requested in setup (already clamped by `size()`)
-    if let Some((w, h)) = d.take_pending_size() {
-        d.set_canvas(w, h);
+    if let Some((cw, ch)) = h.take_pending_size() {
+        h.set_canvas(cw, ch);
     }
     // if the sketch did not start a recording in setup, use the defaults
-    if !d.is_recording_gif() {
-        d.save_gif_to(default_path, default_fps, default_frames)
+    if !h.is_recording_gif() {
+        h.save_gif_to(default_path, default_fps, default_frames, GifMode::EveryFrame)
             .map_err(|e| e.to_string())?;
     }
 
     // rendering/export always happens at the canvas size (max MAX_SIZE),
     // never at the zoomed view size
-    let (cw, ch) = d.canvas;
+    let (cw, ch) = h.canvas;
     let renderer = renderer::Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
     loop {
         // one frame: count up, stop if dur() length is reached, let the sketch
         // record geometry, render offscreen, encode into the GIF; stop when
         // the recording is finished
-        d.frame_count += 1;
-        d.check_duration();
-        sketch.draw(&mut d);
-        let (clear, fills, strokes) = d.take_commands();
+        h.frame_count += 1;
+        h.check_duration();
+        sketch.draw(&mut h);
+        let (clear, fills, strokes) = h.take_commands();
         let mut rgba = renderer::render_to_rgba(&device, &queue, &renderer, (cw, ch), clear, &fills, &strokes)?;
         // post-process dithering (if enabled) before the frame is recorded
-        if let Some((algo, colors)) = d.dither {
+        if let Some((algo, colors)) = h.dither {
             dither::apply(&mut rgba, cw, ch, algo, colors);
         }
-        let path = d.gif_path().unwrap_or_default();
-        if d.record_gif_frame(cw, ch, &rgba) {
-            println!("GIF saved: {path} ({cw}x{ch}, {} frames)", d.frame_count);
+        let path = h.gif_path().unwrap_or_default();
+        if h.record_gif_frame(cw, ch, &rgba) {
+            println!("GIF saved: {path} ({cw}x{ch}, {} frames)", h.frame_count);
             return Ok(());
         }
-        if d.should_exit {
+        if h.should_exit {
             break;
         }
     }
-    // early exit via d.exit(): finalize a still-running recording (the
+    // early exit via h.exit(): finalize a still-running recording (the
     // encoder is dropped with the context and writes the GIF trailer)
-    if d.is_recording_gif() {
-        let path = d.gif_path().unwrap_or_default();
-        println!("GIF saved (exit after {} frames): {path}", d.frame_count);
+    if h.is_recording_gif() {
+        let path = h.gif_path().unwrap_or_default();
+        println!("GIF saved (exit after {} frames): {path}", h.frame_count);
     }
     Ok(())
 }
@@ -175,20 +178,20 @@ mod tests {
     struct TinySketch;
 
     impl Sketch for TinySketch {
-        fn setup(&mut self, d: &mut Context) {
-            d.size(64, 32); // clamped fine, under MAX_SIZE
+        fn setup(&mut self, h: &mut Context) {
+            h.size(64, 32); // clamped fine, under MAX_SIZE
         }
-        fn draw(&mut self, d: &mut Context) {
-            d.background(12);
-            d.no_stroke();
-            d.fill(100);
-            d.rect(10.0, 10.0, 20.0, 10.0);
+        fn draw(&mut self, h: &mut Context) {
+            h.background(12);
+            h.no_stroke();
+            h.fill(100);
+            h.rect(10.0, 10.0, 20.0, 10.0);
         }
     }
 
     #[test]
     fn headless_run_records_gif() {
-        let dir = std::env::temp_dir().join(format!("diogenes-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("hipparchia-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("test.gif");
         // no save_gif in setup -> run_headless defaults are used
@@ -204,19 +207,19 @@ mod tests {
     struct DurSketch;
 
     impl Sketch for DurSketch {
-        fn setup(&mut self, d: &mut Context) {
-            d.size(32, 32);
-            d.dur(3); // sketch length: 3 frames, less than the 100 default frames
+        fn setup(&mut self, h: &mut Context) {
+            h.size(32, 32);
+            h.dur(3); // sketch length: 3 frames, less than the 100 default frames
         }
-        fn draw(&mut self, d: &mut Context) {
-            d.background(12);
-            LAST_FRAME.store(d.frame_count, std::sync::atomic::Ordering::SeqCst);
+        fn draw(&mut self, h: &mut Context) {
+            h.background(12);
+            LAST_FRAME.store(h.frame_count, std::sync::atomic::Ordering::SeqCst);
         }
     }
 
     #[test]
     fn dur_stops_headless_run_after_n_frames() {
-        let dir = std::env::temp_dir().join(format!("diogenes-dur-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("hipparchia-dur-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("dur.gif");
         run_headless(DurSketch, path.to_str().unwrap(), 10, 100).expect("headless run failed");
@@ -225,5 +228,40 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(&bytes[0..6], b"GIF89a"); // GIF finalized early, still valid
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    struct GreenSketch;
+
+    impl Sketch for GreenSketch {
+        fn setup(&mut self, h: &mut Context) {
+            h.size(32, 32);
+        }
+        fn draw(&mut self, h: &mut Context) {
+            h.background(0);
+            h.no_stroke();
+            h.highlight();
+            h.rect(8.0, 8.0, 16.0, 16.0);
+        }
+    }
+
+    #[test]
+    fn highlight_renders_as_pure_00ff00() {
+        let (device, queue) = renderer::create_device().expect("no GPU adapter");
+        let mut h = Context::new(32, 32);
+        let mut sketch = GreenSketch;
+        sketch.setup(&mut h);
+        let (cw, ch) = h.canvas;
+        let renderer = renderer::Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        h.frame_count = 1;
+        sketch.draw(&mut h);
+        let (clear, fills, strokes) = h.take_commands();
+        let rgba =
+            renderer::render_to_rgba(&device, &queue, &renderer, (cw, ch), clear, &fills, &strokes)
+                .expect("render failed");
+        // pixel inside the green rect -> #00ff00
+        let i = (16 * cw + 16) as usize * 4;
+        assert_eq!(&rgba[i..i + 4], &[0, 255, 0, 255]);
+        // background pixel -> black
+        assert_eq!(&rgba[0..4], &[0, 0, 0, 255]);
     }
 }

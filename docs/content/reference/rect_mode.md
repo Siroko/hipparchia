@@ -17,9 +17,9 @@ arguments:
 | `RectMode::Radius` | `(x, y)` = center, `w`/`h` = half width / half height |
 
 ```rust
-use diogenes::prelude::*;
+use hipparchia::prelude::*;
 
-d.rect_mode(RectMode::Center); // rectMode(CENTER)
-d.rect(64.0, 64.0, 20.0, 10.0); // centered at (64, 64)
-d.square(64.0, 64.0, 20.0);    // square() follows rect_mode too
+h.rect_mode(RectMode::Center); // rectMode(CENTER)
+h.rect(64.0, 64.0, 20.0, 10.0); // centered at (64, 64)
+h.square(64.0, 64.0, 20.0);    // square() follows rect_mode too
 ```

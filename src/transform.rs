@@ -87,26 +87,26 @@ mod tests {
     use super::*;
     use std::f32::consts::FRAC_PI_2;
 
-    fn d() -> Context {
+    fn h() -> Context {
         Context::new(128, 128)
     }
 
     #[test]
     fn identity_by_default() {
-        let c = d();
+        let c = h();
         assert_eq!(c.transform_point(3.0, 4.0), (3.0, 4.0));
     }
 
     #[test]
     fn translate_moves_points() {
-        let mut c = d();
+        let mut c = h();
         c.translate(10.0, -5.0);
         assert_eq!(c.transform_point(1.0, 2.0), (11.0, -3.0));
     }
 
     #[test]
     fn rotate_quarter_turn() {
-        let mut c = d();
+        let mut c = h();
         c.rotate(FRAC_PI_2);
         let (x, y) = c.transform_point(1.0, 0.0);
         assert!((x - 0.0).abs() < 1e-6 && (y - 1.0).abs() < 1e-6);
@@ -114,14 +114,14 @@ mod tests {
 
     #[test]
     fn scale_stretches_points() {
-        let mut c = d();
+        let mut c = h();
         c.scale(2.0, 3.0);
         assert_eq!(c.transform_point(1.0, 1.0), (2.0, 3.0));
     }
 
     #[test]
     fn transforms_compose_in_call_order() {
-        let mut c = d();
+        let mut c = h();
         c.translate(10.0, 0.0);
         c.rotate(FRAC_PI_2);
         // rotate (1,0) -> (0,1), then translate -> (10,1)
@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn push_pop_isolates_transforms() {
-        let mut c = d();
+        let mut c = h();
         c.translate(5.0, 5.0);
         c.push();
         c.scale(10.0, 10.0);
