@@ -76,6 +76,12 @@ h1 {
   margin-left: calc(50% - 50vw);
 }
 
+/* home page h1: uppercase + green (like the logo) */
+.home h1 {
+  text-transform: uppercase;
+  color: #00ff00;
+}
+
 /* ---- top navigation: left HIPPARCHIA, centered menu, right GitHub ---- */
 
 header.site-header {
@@ -266,7 +272,11 @@ div.example-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
   gap: 1rem;
-  margin-top: 1.5rem;
+  margin-top: 50px; /* 50px Abstand darüber */
+  /* volle Breite: aus dem 700px-Container ausbrechen wie die h1 */
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+  padding: 0 15px;
 }
 
 a.example-card {
