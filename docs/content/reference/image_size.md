@@ -2,7 +2,7 @@
 category: "Images"
 example_gif: "/gifs/ref/image_size.gif"
 title: "image_size"
-description: "Like image, but scaled to w x h canvas pixels — Processing's image(img, x, y, w, h)."
+description: "Like image (grayscale), but scaled to w x h canvas pixels — Processing's image(img, x, y, w, h)."
 arguments:
   - name: path
     typ: &str

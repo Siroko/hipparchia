@@ -2,7 +2,7 @@
 category: "Images"
 example_gif: "/gifs/ref/image.gif"
 title: "image"
-description: "Draw an image file (PNG/JPG/GIF/...) at (x, y) at its natural pixel size — Processing's image(img, x, y). Loaded and cached on first use; the current transform applies."
+description: "Draw an image file (PNG/JPG/GIF/...) at (x, y) at its natural pixel size, converted to grayscale (128 gray levels) at load — Processing's image(img, x, y). Loaded and cached on first use; the current transform applies."
 arguments:
   - name: path
     typ: &str

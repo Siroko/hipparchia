@@ -3,8 +3,8 @@
 //! Ground rules: the canvas is at most [`MAX_SIZE`] x [`MAX_SIZE`] pixels and
 //! everything is drawn in **128 gray levels** (0 = black, 127 = white) — no
 //! color, with two exceptions: [`Context::highlight`] fills shapes in pure
-//! green `#00ff00`, and [`Context::image`]/[`Context::image_size`] draw
-//! full-color image files. [`run`] always opens a sketch **window** showing the live canvas;
+//! green `#00ff00`, and [`Context::image`]/[`Context::image_size`] draw image
+//! files converted to the same 128 gray levels. [`run`] always opens a sketch **window** showing the live canvas;
 //! [`Context::zoom`] scales that window (preview only). If the sketch calls
 //! [`Context::save_gif`] in `setup`, an animated GIF is exported in parallel
 //! at the unscaled canvas size.
@@ -318,9 +318,10 @@ mod tests {
             &h.images,
         )
         .expect("render failed");
-        // pixel inside the drawn image (8..12) -> the PNG's color
+        // pixel inside the drawn image (8..12) -> the PNG converted to gray:
+        // luma(10,200,30) = 123.81 -> level 62 -> byte 124, achromatic
         let i = (10 * cw + 10) as usize * 4;
-        assert_eq!(&rgba[i..i + 4], &[10, 200, 30, 255]);
+        assert_eq!(&rgba[i..i + 4], &[124, 124, 124, 255]);
         // background pixel -> black
         assert_eq!(&rgba[0..4], &[0, 0, 0, 255]);
         std::fs::remove_dir_all(&dir).ok();

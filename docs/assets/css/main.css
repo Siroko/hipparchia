@@ -45,9 +45,10 @@ body {
 header.site-header {
   display: flex;
   align-items: baseline;
+  justify-content: center; /* navigation centered */
   gap: 2rem;
   border-bottom: 1px solid var(--border);
-  padding: 0.9rem 2rem;
+  padding: 0.9rem 1rem;
   position: sticky;
   top: 0;
   background: var(--bg);
@@ -72,7 +73,7 @@ nav.site-nav a:hover { color: var(--fg); }
 /* active nav link: plain black, no background, no bold */
 nav.site-nav a.active { color: var(--fg); }
 
-/* ---- left sidebar, only inside the API section ---- */
+/* ---- left sidebar, flush with the left edge, only inside the API section ---- */
 
 div.with-sidebar {
   display: flex;
@@ -87,7 +88,7 @@ aside.ref-sidebar {
   max-height: calc(100vh - 3.5rem);
   overflow-y: auto;
   border-right: 1px solid var(--border);
-  padding: 1.25rem 1rem;
+  padding: 1.25rem 1rem 1.25rem 0.75rem;
 }
 
 aside.ref-sidebar .ref-cat {
@@ -107,12 +108,13 @@ aside.ref-sidebar a:hover { color: var(--accent); }
 aside.ref-sidebar a.active { color: var(--fg); }
 aside.ref-sidebar code { background: none; padding: 0; font-size: 0.85rem; }
 
-/* ---- main column ---- */
+/* ---- main column: centered, also next to the sidebar (margin auto) ---- */
 
 div.content {
   flex: 1;
   min-width: 0;
-  max-width: 50rem;
+  max-width: 46rem;
+  margin: 0 auto;
   padding: 1.5rem 2rem 3rem;
 }
 
@@ -216,7 +218,7 @@ ul.pages li { margin: 0.4rem 0; }
 ul.pages .desc { color: var(--muted); }
 
 @media (max-width: 48rem) {
-  header.site-header { flex-direction: column; gap: 0.4rem; padding: 0.9rem 1.25rem; }
+  header.site-header { flex-direction: column; align-items: center; gap: 0.4rem; padding: 0.9rem 1.25rem; }
   div.with-sidebar { flex-direction: column; }
   aside.ref-sidebar {
     width: 100%;

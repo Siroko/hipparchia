@@ -1,9 +1,11 @@
 //! Image drawing on the [`Context`]: `image`/`image_size` (Processing-style)
 //! record a textured quad per call. The file is decoded once (via the `image`
-//! crate), uploaded as a wgpu texture and cached by path; the actual texture
-//! upload happens lazily in [`Context::take_commands`] because the GPU device
-//! only exists once the runner has started. Images render between fills and
-//! strokes, transformed by the current matrix like any other shape.
+//! crate), converted to **black & white** (luma quantized to the 128 gray
+//! levels, alpha preserved), uploaded as a wgpu texture and cached by path;
+//! the actual texture upload happens lazily in [`Context::take_commands`]
+//! because the GPU device only exists once the runner has started. Images
+//! render between fills and strokes, transformed by the current matrix like
+//! any other shape.
 
 use crate::context::Context;
 
@@ -90,13 +92,24 @@ impl Context {
             return Some(i);
         }
         let (device, queue) = self.gpu.clone()?;
-        let rgba = match image::open(path) {
+        let mut rgba = match image::open(path) {
             Ok(img) => img.to_rgba8(),
             Err(e) => {
                 eprintln!("image: cannot decode {path}: {e}");
                 return None;
             }
         };
+        // black & white: luma (Rec. 601) quantized to the 128 gray levels,
+        // expanded back to a byte exactly like gray level g renders (g/127);
+        // alpha is preserved
+        for p in rgba.pixels_mut() {
+            let luma = 0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32;
+            let level = ((luma * 127.0 / 255.0).round() as u32).min(127);
+            let v = ((level * 255 + 63) / 127) as u8;
+            p[0] = v;
+            p[1] = v;
+            p[2] = v;
+        }
         let (w, h) = (rgba.width(), rgba.height());
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("hipparchia-image"),

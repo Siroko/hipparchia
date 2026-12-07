@@ -25,7 +25,7 @@ These are deliberate design constraints of the framework, not bugs:
   `hipparchia::GRAY_LEVELS`. `fill`/`stroke`/`background` take a single `u8`
   gray level (values > 127 are clamped). Two exceptions break the grayscale
   rule: `highlight()` fills pure green `#00ff00`, and `image()`/`image_size()`
-  draw full-color image files (PNG/JPG/GIF/...).
+  draw image files (PNG/JPG/GIF/...) converted to grayscale.
 - Gray level `g` is rendered as intensity `g / 127`.
 - `dither(algorithm, colors)` post-processes each frame and quantizes the
   canvas to `colors` gray levels (clamped to **2..=16**).
