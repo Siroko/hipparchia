@@ -1,4 +1,4 @@
 /target/
 /sketch.gif
 *.gif
-!docs/static/gifs/*.gif
+!docs/static/gifs/**
