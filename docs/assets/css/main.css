@@ -94,7 +94,7 @@ header.site-header .site-title {
   justify-self: start;
   font-size: var(--fs-base);
   text-decoration: none;
-  color: var(--fg);
+  color: #00ff00;
 }
 
 header.site-header .site-links {
