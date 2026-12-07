@@ -22,6 +22,10 @@ sketch asks for it.
 More sketches: `cargo run --example save_gif`, `cargo run --example gradient`,
 `cargo run --example random_lines` — see [Examples](/examples/).
 
+Alternatively, the `hipparchia` CLI binary runs any sketch by name
+(`cargo run --bin hipparchia -- rectangle`, or just `hipparchia rectangle`
+after `cargo install --path .`; `hipparchia --list` shows all sketches).
+
 ## Your own sketch
 
 A sketch is a `struct` implementing `hipparchia::Sketch` with `setup()` (called

@@ -19,6 +19,11 @@ https://tim-rodenbroeker.github.io/Hipparchia/
 ```bash
 cargo run --example rectangle    # opens the sketch window (zoom 4 -> 512x512)
 cargo run --example save_gif     # window + writes save_gif-1.gif (128x128)
+
+# or run any sketch by name with the CLI binary:
+cargo run --bin hipparchia -- rectangle
+cargo run --bin hipparchia -- --list   # all sketches
+# after `cargo install --path .` simply: hipparchia rectangle
 ```
 
 See `examples/` for all sketches (`cargo run --example <name>`).
