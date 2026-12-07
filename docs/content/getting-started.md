@@ -62,6 +62,47 @@ no `Cargo.toml` entry needed — see [Development](/development/)), then:
 cargo run --example my_sketch
 ```
 
+### Shorthand: the `sketch!` macro
+
+If you prefer the Processing style — just `setup()` and `draw()`, no `struct`,
+no `impl`, no `main` — the `sketch!` macro generates all of that for you:
+
+```rust
+use hipparchia::prelude::*;
+
+sketch! {
+    fn setup(&mut self, h: &mut Context) {
+        h.size(128, 128);
+        h.dur(60);
+        h.save_gif(15, 60, GifMode::EveryFrame);
+    }
+
+    fn draw(&mut self, h: &mut Context) {
+        h.background(12);
+        h.no_stroke();
+        h.fill(100);
+        let x = map(h.frame_count as f32, 1.0, 60.0, 8.0, 104.0);
+        h.rect(x, 54.0, 16.0, 20.0);
+    }
+}
+```
+
+For sketch state, add a `state { .. }` arm — fields with type and initial
+value, accessible via `self`:
+
+```rust
+sketch! {
+    state { x: f32 = 20.0, vx: f32 = 2.0 }
+    fn setup(&mut self, h: &mut Context) { h.size(128, 128); }
+    fn draw(&mut self, h: &mut Context) {
+        self.x += self.vx;
+        // ...
+    }
+}
+```
+
+See `examples/macro_sketch.rs` and `examples/macro_state.rs`.
+
 ## The rules in one minute
 
 - Canvas and GIF are at most **128 x 128 px**; `size(w, h)` is clamped.
