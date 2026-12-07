@@ -23,24 +23,21 @@ For working on the framework itself — not needed for writing sketches.
 │   ├── dither.rs       # dither() post-process: Floyd-Steinberg / Bayer quantization
 │   └── renderer/       # WebGPU: mod.rs (device), pipeline.rs (scene), blit.rs (window), readback.rs
 └── examples/
-    ├── *.diogenes        # the example sketches (see /examples/)
-    └── ref_*.diogenes    # one demo sketch per reference entry (see /reference/)
+    ├── *.rs            # the example sketches (see /examples/)
+    └── ref_*.rs     # one demo sketch per reference entry (see /reference/)
 ```
 
 The `Context` API is split by category into one `impl Context` block per
 module; the `Context` struct itself (all fields) lives only in `context.rs`.
 Sketches import everything they need with `use hipparchia::prelude::*;`.
 
-## Adding a sketch (`.diogenes` files)
+## Adding a sketch
 
-Sketches use the custom extension **`.diogenes`**, not `.rs`. Cargo
-autodiscovery only finds `*.rs`, so every sketch is registered explicitly in
-`Cargo.toml` (`autoexamples = false`):
+Sketches are plain Rust files in `examples/`. Cargo autodiscovers
+`examples/*.rs`, so no `Cargo.toml` registration is needed:
 
-```toml
-[[example]]
-name = "my_sketch"
-path = "examples/my_sketch.diogenes"
+```
+examples/my_sketch.rs
 ```
 
 Then `cargo run --example my_sketch` works.
@@ -53,7 +50,7 @@ Then `cargo run --example my_sketch` works.
 2. Re-export free functions/enums at the crate root and in `prelude` (`lib.rs`)
    if sketches should use them directly.
 3. Add unit tests in the module (`#[cfg(test)]`) and, if it renders, a
-   `ref_<name>.diogenes` demo sketch + GIF (see [Reference](/reference/)).
+   `ref_<name>.rs` demo sketch + GIF (see [Reference](/reference/)).
 4. Add a page in `docs/content/reference/<name>.md` (front matter: `title`,
    `description`, `category`, optional `arguments` list and `example_gif`).
 
@@ -90,5 +87,5 @@ hugo -s docs --cleanDestinationDir
 
 Content types: `reference/` (one page per command, categorized sidebar),
 `examples/` (GIF grid + per-example pages with live code from the
-`.diogenes` files via a module mount). Fonts: Suisse Int'l / Suisse Int'l
+`.rs` files via a module mount). Fonts: Suisse Int'l / Suisse Int'l
 Mono from `static/fonts/`.

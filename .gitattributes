@@ -1,3 +1,0 @@
-# Sketches use the custom extension .diogenes — tell GitHub/Linguist to
-# highlight them as Rust when browsing the repo on the web.
-*.diogenes linguist-language=Rust

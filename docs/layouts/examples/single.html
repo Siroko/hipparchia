@@ -10,8 +10,8 @@
   {{ . }}
   {{- end }}
   <h2>Code</h2>
-  <p>File: <code>examples/{{ .Params.name }}.diogenes</code></p>
-  {{- $res := resources.Get (printf "sketches/%s.diogenes" .Params.name) }}
+  <p>File: <code>examples/{{ .Params.name }}.rs</code></p>
+  {{- $res := resources.Get (printf "sketches/%s.rs" .Params.name) }}
   {{- highlight $res.Content "rust" "" }}
 </article>
 {{ end }}

@@ -10,7 +10,7 @@ disableKinds = ["taxonomy", "term"]
   ref_categories = ["Setup & lifecycle", "Input", "Console", "Color & style", "Shapes", "Modes", "Transform", "Math", "Random", "GIF export", "Post-processing", "Constants & types"]
 
 # mount the sketch files (repo-root examples/) into the docs site so the
-# example pages can show the live .diogenes source via resources.Get
+# example pages can show the live .rs source via resources.Get
 [module]
   [[module.mounts]]
     source = "assets"
