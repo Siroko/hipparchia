@@ -17,7 +17,10 @@
       <a href="{{ .URL }}"{{ if eq $.RelPermalink .URL }} class="active"{{ end }}>{{ .Name }}</a>
       {{- end }}
     </nav>
-    <a class="site-github" href="https://github.com/tim-rodenbroeker/hipparchia" target="_blank" rel="noopener">GitHub</a>
+    <div class="site-links">
+      <a href="https://128kb.eu" target="_blank" rel="noopener">128KB</a>
+      <a href="https://github.com/tim-rodenbroeker/hipparchia" target="_blank" rel="noopener">GitHub</a>
+    </div>
   </header>
   {{- if hasPrefix .RelPermalink "/reference/" }}
   {{- $ref := .Site.GetPage "/reference" }}

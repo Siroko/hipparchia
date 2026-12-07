@@ -99,13 +99,18 @@ header.site-header .site-title {
   color: var(--fg);
 }
 
-header.site-header .site-github {
+header.site-header .site-links {
   justify-self: end;
+  display: flex;
+  gap: 1.25rem;
+  align-items: baseline;
+}
+header.site-header .site-links a {
   font-size: var(--fs-sm);
   color: var(--muted);
   text-decoration: none;
 }
-header.site-header .site-github:hover { color: var(--link-hover); }
+header.site-header .site-links a:hover { color: var(--link-hover); }
 
 nav.site-nav { display: flex; gap: 0.25rem; justify-self: center; }
 
