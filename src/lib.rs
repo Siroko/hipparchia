@@ -76,7 +76,6 @@ pub mod prelude {
     pub use crate::modes::{EllipseMode, RectMode};
     pub use crate::random::{random_max, random_range, random_unit};
     pub use crate::{Context, Sketch, GRAY_LEVELS, MAX_SIZE};
-    pub use crate::sketch;
 }
 
 /// Derive a snake_case sketch name from the type name — for examples this is
@@ -112,60 +111,6 @@ pub const GRAY_LEVELS: u8 = 128;
 pub trait Sketch {
     fn setup(&mut self, _ctx: &mut Context) {}
     fn draw(&mut self, _ctx: &mut Context) {}
-}
-
-/// Write a sketch Processing-style — no `struct`, no `impl`, no `main`:
-///
-/// ```no_run
-/// use hipparchia::prelude::*;
-///
-/// sketch! {
-///     fn setup(&mut self, h: &mut Context) {
-///         h.size(128, 128);
-///         h.save_gif(15, 60, GifMode::EveryFrame);
-///     }
-///     fn draw(&mut self, h: &mut Context) {
-///         h.background(120);
-///         h.no_stroke();
-///         h.fill(0);
-///         h.circle(64.0, 64.0, 10.0 + h.frame_count as f32 * 2.0);
-///     }
-/// }
-/// ```
-///
-/// The macro expands to a unit struct + `impl Sketch` + `fn main`, so the file
-/// needs nothing else. Extra helper methods can be added the same way. For
-/// sketch state, use the `state { .. }` arm:
-///
-/// ```no_run
-/// use hipparchia::prelude::*;
-///
-/// sketch! {
-///     state { x: f32 = 20.0, vx: f32 = 2.0 }
-///     fn setup(&mut self, h: &mut Context) { h.size(128, 128); }
-///     fn draw(&mut self, h: &mut Context) {
-///         h.background(120);
-///         self.x += self.vx;
-///         h.no_stroke();
-///         h.fill(0);
-///         h.circle(self.x, 64.0, 16.0);
-///     }
-/// }
-/// ```
-#[macro_export]
-macro_rules! sketch {
-    // with state: sketch! { state { x: f32 = 0.0, .. } fn setup(..) {..} fn draw(..) {..} }
-    (state { $($field:ident : $fty:ty = $fval:expr),* $(,)? } $($item:item)+) => {
-        struct SketchImpl { $($field: $fty),* }
-        impl $crate::Sketch for SketchImpl { $($item)+ }
-        pub fn main() { $crate::run(SketchImpl { $($field: $fval),* }); }
-    };
-    // without state: re-emitted verbatim, so `&mut self` keeps call-site hygiene
-    ($($item:item)+) => {
-        struct SketchImpl;
-        impl $crate::Sketch for SketchImpl { $($item)+ }
-        pub fn main() { $crate::run(SketchImpl); }
-    };
 }
 
 /// Run the sketch in a window (always). The window shows the canvas scaled by
@@ -387,42 +332,5 @@ mod tests {
         // background pixel -> black
         assert_eq!(&rgba[0..4], &[0, 0, 0, 255]);
         std::fs::remove_dir_all(&dir).ok();
-    }
-
-    // compile-only: both sketch! arms must expand to a valid Sketch impl
-    // (each in its own fn scope so SketchImpl/main don't collide; the
-    // generated fn main is never called here)
-    mod macro_arms {
-        use crate::prelude::*;
-
-        fn plain() {
-            sketch! {
-                fn setup(&mut self, h: &mut Context) { h.size(64, 64); }
-                fn draw(&mut self, h: &mut Context) {
-                    h.background(0);
-                    h.no_stroke();
-                    h.fill(127);
-                    h.circle(32.0, 32.0, 8.0);
-                }
-            }
-        }
-
-        fn with_state() {
-            sketch! {
-                state { x: f32 = 4.0 }
-                fn setup(&mut self, h: &mut Context) { h.size(64, 64); }
-                fn draw(&mut self, h: &mut Context) {
-                    self.x += 1.0;
-                    h.background(0);
-                    h.circle(self.x, 32.0, 8.0);
-                }
-            }
-        }
-
-        #[test]
-        fn macro_sketches_compile() {
-            let _ = plain;
-            let _ = with_state;
-        }
     }
 }
