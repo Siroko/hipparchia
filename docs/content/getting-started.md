@@ -5,9 +5,12 @@ description: "Run your first Hipparchia sketch in two minutes: cargo run --examp
 
 ## Requirements
 
-- Rust toolchain (cargo)
-- A display for the sketch window; WebGPU-capable graphics stack (Vulkan/GL) —
-  without a GPU, wgpu falls back to a software adapter (e.g. Lavapipe)
+- **Only to run sketches** with the `hipparchia` binary: no Rust toolchain
+  needed — just a display for the sketch window and a WebGPU-capable graphics
+  stack (Vulkan/GL; without a GPU, wgpu falls back to a software adapter such
+  as Lavapipe).
+- **To write and compile your own sketches** (`cargo run --example my_sketch`):
+  the Rust toolchain (cargo) — see [Download](/download/).
 
 ## Run your first sketch
 

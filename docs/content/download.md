@@ -26,6 +26,7 @@ cargo run --example rectangle
 
 ## Requirements
 
-- Rust toolchain (cargo)
-- WebGPU-capable graphics stack (Vulkan/GL); without a GPU, wgpu falls back to a software adapter (e.g. Lavapipe)
-- A display for the sketch window
+- A display for the sketch window; WebGPU-capable graphics stack (Vulkan/GL) —
+  without a GPU, wgpu falls back to a software adapter (e.g. Lavapipe)
+- Rust toolchain (cargo) only if you build from source or want to compile your
+  own sketches — the `hipparchia` binary itself runs without Rust
