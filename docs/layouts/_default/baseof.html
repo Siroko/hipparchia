@@ -34,7 +34,7 @@
     </nav>
   </div>
   <div id="nav-silk"></div>
-  {{- if hasPrefix .RelPermalink "/reference/" }}
+  {{- if eq .Section "reference" }}
   {{- $ref := .Site.GetPage "/reference" }}
   <div class="with-sidebar">
     <aside class="ref-sidebar">

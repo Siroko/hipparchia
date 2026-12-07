@@ -9,7 +9,9 @@ For working on the framework itself — not needed for writing sketches.
 
 ```
 ├── Cargo.toml
+├── build.rs            # generates the sketch registry for the CLI binary
 ├── src/
+│   ├── bin/hipparchia.rs  # CLI: `hipparchia <sketch>` runs any example by name
 │   ├── lib.rs          # Sketch trait, run() (window), run_headless(), constants, prelude
 │   ├── app.rs          # sketch window: winit event loop + live WebGPU surface
 │   ├── context.rs      # Context struct: the single home of all fields + canvas state
@@ -41,7 +43,10 @@ Sketches are plain Rust files in `examples/`. Cargo autodiscovers
 examples/my_sketch.rs
 ```
 
-Then `cargo run --example my_sketch` works.
+Then `cargo run --example my_sketch` works — or via the CLI binary, which
+embeds all examples and dispatches by name: `cargo run --bin hipparchia --
+my_sketch` (after `cargo install --path .` just `hipparchia my_sketch`,
+`hipparchia --list` shows all).
 
 ## Adding a command
 
@@ -90,3 +95,9 @@ Content types: `reference/` (one page per command, categorized sidebar),
 `examples/` (GIF grid + per-example pages with live code from the
 `.rs` files via a module mount). Fonts: Suisse Int'l / Suisse Int'l
 Mono from `static/fonts/`.
+
+Deployed to GitHub Pages on every push to `main`
+(`.github/workflows/deploy-docs.yml`, Hugo build + `actions/deploy-pages`):
+https://tim-rodenbroeker.github.io/Hipparchia/ — Pages source must be set to
+"GitHub Actions" in the repo settings. GIFs in `static/gifs/` are committed
+(they are rendered locally with `cargo run --example <name>`).
