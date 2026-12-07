@@ -276,6 +276,14 @@ hr {
   margin: 30px 0;
 }
 
+/* every h2/h3 headline gets an hr-like spacer above it (same 30px, no line) */
+h2::before,
+h3::before {
+  content: "";
+  display: block;
+  height: 30px;
+}
+
 /* ---- examples: grid of GIFs on the section page ---- */
 
 div.example-grid {

@@ -6,7 +6,6 @@
   {{- end }}
   <p>{{ .Description }}</p>
   {{- with .Params.arguments }}
-  <hr>
   <h2>Parameters</h2>
   <table>
     <tr><th>Name</th><th>Type</th><th>Description</th></tr>
@@ -19,7 +18,6 @@
   <p><strong>Returns:</strong> <code>{{ . }}</code></p>
   {{- end }}
   {{- with .Content }}
-  <hr>
   <h2>Notes</h2>
   {{ . }}
   {{- end }}
@@ -27,7 +25,6 @@
   {{- $file := printf "ref_%s.rs" .Title }}
   {{- if not $code }}{{ $code = resources.Get (printf "sketches/%s.rs" .Title) }}{{ $file = printf "%s.rs" .Title }}{{ end }}
   {{- with $code }}
-  <hr>
   <h2>Code</h2>
   <p>File: <code>examples/{{ $file }}</code> — this sketch renders the GIF above.</p>
   {{ highlight .Content "rust" "" }}
