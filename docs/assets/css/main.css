@@ -21,7 +21,6 @@
   /* colors (reference palette) */
   --fg: #000000;
   --muted: #aaaaaa;
-  --border: #dddddd;
   --bg: #ffffff;
   --accent: #00ff00;
   --link: #00ff00;
@@ -212,11 +211,9 @@ pre code, pre code * {
   padding: 0.1rem 0.5rem;
   background: #00ff00;
   color: var(--fg);
-  border: 1px solid var(--border);
-  border-radius: 3px;
   cursor: pointer;
 }
-.copy-btn:hover { border-color: var(--fg); }
+.copy-btn:hover { color: var(--muted); }
 
 table {
   border-collapse: collapse;
@@ -225,7 +222,6 @@ table {
 }
 
 th, td {
-  border: 1px solid var(--border);
   padding: 0.4rem 0.6rem;
   text-align: left;
   vertical-align: top;
@@ -249,11 +245,10 @@ a.example-card {
   gap: 0.4rem;
   text-decoration: none;
   color: var(--fg);
-  border: 1px solid var(--border);
   padding: 0.75rem;
 }
 
-a.example-card:hover { border-color: var(--accent); }
+a.example-card:hover { color: var(--accent); }
 
 a.example-card img {
   width: 100%;
