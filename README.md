@@ -10,6 +10,8 @@ I've built the foundation for this project as careful as I could with the help o
 
 Thanks for reading!
 
+For long, Creative Coding frameworks have been following the philosophy of "Low Threshold, High Ceiling, Wide Walls", which translates to a low learning curve and many preferably many possibilities. In other words: Most Creative Coding frameworks reduce friction and lower the entry. Hipparchia keeps the entry step a little bit higher, with the benefit of learning the foundations of Rust and also applies a set of limits. This has many reasons. Hipparchia is not aiming to become an alternative to a highly versatile tool like Processing, it is simply not made to be versatile, it is made to be a great framework to develop works for the 128KB framework.
+
 ## Docs
 
 https://tim-rodenbroeker.github.io/Hipparchia/
