@@ -84,7 +84,6 @@ header.site-header {
   display: grid;
   grid-template-columns: 1fr auto 1fr; /* menu exactly centered */
   align-items: baseline;
-  border-bottom: 1px solid var(--border);
   padding: 0.9rem 1rem;
   position: sticky;
   top: 0;
