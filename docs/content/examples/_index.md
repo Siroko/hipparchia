@@ -5,6 +5,7 @@ cascade:
   type: examples
 ---
 
-Every card shows the GIF the sketch renders (128x128, gray levels only).
+Every card shows the GIF the sketch renders (128x128, gray levels — plus the
+green `highlight()` and full-color `image()` exceptions).
 Click it for the full source (read live from the `.rs` file) and the
 run command.

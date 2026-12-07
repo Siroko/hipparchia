@@ -65,8 +65,9 @@ cargo run --example my_sketch
 ## The rules in one minute
 
 - Canvas and GIF are at most **128 x 128 px**; `size(w, h)` is clamped.
-- **128 gray levels** (0 = black, 127 = white), no color: `fill`, `stroke`,
-  `background` take one `u8`.
+- **128 gray levels** (0 = black, 127 = white): `fill`, `stroke`,
+  `background` take one `u8` — with two color exceptions: `highlight()`
+  (green `#00ff00`) and `image()` (image files).
 - `zoom(factor)` scales only the preview **window** (sharp, pixelated) — never
   the canvas or the GIF.
 - Output is **GIF only**: `save_gif(fps, frames, mode)` writes `<sketch>-1.gif`,

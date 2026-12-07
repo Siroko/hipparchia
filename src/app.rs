@@ -122,6 +122,8 @@ impl<S: Sketch> App<S> {
         self.blit = Some(Blit::new(&device, format));
         self.offscreen = Some(Offscreen::new(&device, self.h.canvas));
         self.config = Some(config);
+        // let the context upload image textures lazily (image/image_size)
+        self.h.set_gpu(device.clone(), queue.clone());
         self.queue = Some(queue);
         self.device = Some(device);
         self.surface = Some(surface);
@@ -147,7 +149,7 @@ impl<S: Sketch> App<S> {
         self.h.frame_count += 1;
         self.h.check_duration();
         self.sketch.draw(&mut self.h);
-        let (clear, fills, strokes) = self.h.take_commands();
+        let (clear, fills, strokes, image_draws) = self.h.take_commands();
         let (cw, ch) = self.h.canvas;
         // record this frame if a recording is active and its mode allows it:
         // EveryFrame records always, OnKey only after an "s" key press
@@ -175,7 +177,7 @@ impl<S: Sketch> App<S> {
         });
         // 1) scene at canvas size into the offscreen target (this is what the
         //    GIF records — unaffected by zoom)
-        scene.render(device, queue, &mut encoder, &offscreen.view, (cw, ch), clear, &fills, &strokes);
+        scene.render(device, queue, &mut encoder, &offscreen.view, (cw, ch), clear, &fills, &strokes, &image_draws, &self.h.images);
 
         if let Some((algo, colors)) = dither_cfg {
             // dithering is post-processing: scene + readback copy first, dither

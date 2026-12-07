@@ -2,8 +2,9 @@
 //!
 //! Ground rules: the canvas is at most [`MAX_SIZE`] x [`MAX_SIZE`] pixels and
 //! everything is drawn in **128 gray levels** (0 = black, 127 = white) — no
-//! color, with one exception: [`Context::highlight`] fills shapes in pure
-//! green `#00ff00`. [`run`] always opens a sketch **window** showing the live canvas;
+//! color, with two exceptions: [`Context::highlight`] fills shapes in pure
+//! green `#00ff00`, and [`Context::image`]/[`Context::image_size`] draw
+//! full-color image files. [`run`] always opens a sketch **window** showing the live canvas;
 //! [`Context::zoom`] scales that window (preview only). If the sketch calls
 //! [`Context::save_gif`] in `setup`, an animated GIF is exported in parallel
 //! at the unscaled canvas size.
@@ -50,6 +51,7 @@ mod color;
 mod context;
 mod dither;
 mod gif;
+mod image;
 mod math;
 mod modes;
 mod random;
@@ -125,6 +127,7 @@ pub fn run_headless<S: Sketch + 'static>(
 
     let mut h = Context::new(MAX_SIZE, MAX_SIZE);
     h.sketch_name = sketch_name::<S>();
+    h.set_gpu(device.clone(), queue.clone());
     sketch.setup(&mut h);
     // apply a size requested in setup (already clamped by `size()`)
     if let Some((cw, ch)) = h.take_pending_size() {
@@ -147,8 +150,8 @@ pub fn run_headless<S: Sketch + 'static>(
         h.frame_count += 1;
         h.check_duration();
         sketch.draw(&mut h);
-        let (clear, fills, strokes) = h.take_commands();
-        let mut rgba = renderer::render_to_rgba(&device, &queue, &renderer, (cw, ch), clear, &fills, &strokes)?;
+        let (clear, fills, strokes, image_draws) = h.take_commands();
+        let mut rgba = renderer::render_to_rgba(&device, &queue, &renderer, (cw, ch), clear, &fills, &strokes, &image_draws, &h.images)?;
         // post-process dithering (if enabled) before the frame is recorded
         if let Some((algo, colors)) = h.dither {
             dither::apply(&mut rgba, cw, ch, algo, colors);
@@ -254,14 +257,72 @@ mod tests {
         let renderer = renderer::Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
         h.frame_count = 1;
         sketch.draw(&mut h);
-        let (clear, fills, strokes) = h.take_commands();
+        let (clear, fills, strokes, image_draws) = h.take_commands();
         let rgba =
-            renderer::render_to_rgba(&device, &queue, &renderer, (cw, ch), clear, &fills, &strokes)
+            renderer::render_to_rgba(&device, &queue, &renderer, (cw, ch), clear, &fills, &strokes, &image_draws, &h.images)
                 .expect("render failed");
         // pixel inside the green rect -> #00ff00
         let i = (16 * cw + 16) as usize * 4;
         assert_eq!(&rgba[i..i + 4], &[0, 255, 0, 255]);
         // background pixel -> black
         assert_eq!(&rgba[0..4], &[0, 0, 0, 255]);
+    }
+
+    struct ImageSketch {
+        png: String,
+    }
+
+    impl Sketch for ImageSketch {
+        fn setup(&mut self, h: &mut Context) {
+            h.size(32, 32);
+        }
+        fn draw(&mut self, h: &mut Context) {
+            h.background(0);
+            h.image(&self.png, 8.0, 8.0); // 4x4 image at natural size
+        }
+    }
+
+    #[test]
+    fn image_renders_file_pixels() {
+        // write a 4x4 PNG of a known color
+        let dir = std::env::temp_dir().join(format!("hipparchia-e2e-img-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("px.png");
+        let mut buf = ::image::RgbaImage::new(4, 4);
+        for p in buf.pixels_mut() {
+            *p = ::image::Rgba([10, 200, 30, 255]);
+        }
+        buf.save(&png).unwrap();
+
+        let (device, queue) = renderer::create_device().expect("no GPU adapter");
+        let mut h = Context::new(32, 32);
+        let mut sketch = ImageSketch {
+            png: png.to_str().unwrap().to_string(),
+        };
+        h.set_gpu(device.clone(), queue.clone());
+        sketch.setup(&mut h);
+        let (cw, ch) = h.canvas;
+        let renderer = renderer::Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        h.frame_count = 1;
+        sketch.draw(&mut h);
+        let (clear, fills, strokes, image_draws) = h.take_commands();
+        let rgba = renderer::render_to_rgba(
+            &device,
+            &queue,
+            &renderer,
+            (cw, ch),
+            clear,
+            &fills,
+            &strokes,
+            &image_draws,
+            &h.images,
+        )
+        .expect("render failed");
+        // pixel inside the drawn image (8..12) -> the PNG's color
+        let i = (10 * cw + 10) as usize * 4;
+        assert_eq!(&rgba[i..i + 4], &[10, 200, 30, 255]);
+        // background pixel -> black
+        assert_eq!(&rgba[0..4], &[0, 0, 0, 255]);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

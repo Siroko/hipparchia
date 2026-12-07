@@ -10,3 +10,4 @@ winit = { version = "=0.30.13", default-features = false, features = ["x11", "rw
 pollster = "1"
 bytemuck = { version = "1", features = ["derive"] }
 gif = "0.14.2"
+image = "0.25"

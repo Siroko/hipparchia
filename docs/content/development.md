@@ -20,6 +20,7 @@ For working on the framework itself — not needed for writing sketches.
 │   ├── math.rs         # sin/cos/tan/map (free functions, re-exported + prelude)
 │   ├── random.rs       # random_unit/random_max/random_range (xorshift PRNG)
 │   ├── gif.rs          # GIF recording: save_gif/save_gif_to
+│   ├── image.rs        # image/image_size: load image files, draw textured quads
 │   ├── dither.rs       # dither() post-process: Floyd-Steinberg / Bayer quantization
 │   └── renderer/       # WebGPU: mod.rs (device), pipeline.rs (scene), blit.rs (window), readback.rs
 └── examples/

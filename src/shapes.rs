@@ -128,7 +128,7 @@ mod tests {
         let mut h = Context::new(128, 128);
         h.translate(10.0, 20.0);
         h.rect(0.0, 0.0, 5.0, 5.0);
-        let (clear, fills, strokes) = h.take_commands();
+        let (clear, fills, strokes, _) = h.take_commands();
         assert_eq!(clear, wgpu::Color::WHITE);
         assert_eq!(fills.len(), 6);
         assert_eq!(fills[0].pos, [10.0, 20.0]);
@@ -141,7 +141,7 @@ mod tests {
         let mut h = Context::new(128, 128);
         h.stroke_weight(2.0);
         h.line(0.0, 0.0, 10.0, 0.0);
-        let (_, _, strokes) = h.take_commands();
+        let (_, _, strokes, _) = h.take_commands();
         assert_eq!(strokes.len(), 6);
         let ys: Vec<f32> = strokes.iter().map(|v| v.pos[1]).collect();
         let xs: Vec<f32> = strokes.iter().map(|v| v.pos[0]).collect();
@@ -156,7 +156,7 @@ mod tests {
         h.zoom(2.0);
         h.stroke_weight(2.0);
         h.line(0.0, 0.0, 10.0, 0.0);
-        let (_, _, strokes) = h.take_commands();
+        let (_, _, strokes, _) = h.take_commands();
         let ys: Vec<f32> = strokes.iter().map(|v| v.pos[1]).collect();
         let xs: Vec<f32> = strokes.iter().map(|v| v.pos[0]).collect();
         assert!(ys.contains(&-1.0) && ys.contains(&1.0));
@@ -168,7 +168,7 @@ mod tests {
         let mut h = Context::new(128, 128);
         h.stroke_weight(0.0);
         h.line(0.0, 0.0, 10.0, 10.0);
-        let (_, _, strokes) = h.take_commands();
+        let (_, _, strokes, _) = h.take_commands();
         assert!(strokes.is_empty());
     }
 
@@ -177,7 +177,7 @@ mod tests {
         let mut h = Context::new(128, 128);
         h.no_fill();
         h.ellipse(64.0, 64.0, 40.0, 20.0);
-        let (_, fills, strokes) = h.take_commands();
+        let (_, fills, strokes, _) = h.take_commands();
         assert!(fills.is_empty());
         assert_eq!(strokes.len(), 64 * 6); // one quad (6 vertices) per segment
     }
@@ -187,7 +187,7 @@ mod tests {
         let mut h = Context::new(128, 128);
         h.no_stroke();
         h.circle(64.0, 64.0, 40.0);
-        let (_, fills, strokes) = h.take_commands();
+        let (_, fills, strokes, _) = h.take_commands();
         assert_eq!(fills.len(), 64 * 3); // one triangle per segment
         assert!(strokes.is_empty());
         // fan center is the circle center

@@ -106,12 +106,16 @@ pub(crate) fn render_to_rgba(
     clear: wgpu::Color,
     fills: &[Vertex],
     strokes: &[Vertex],
+    images: &[crate::image::ResolvedImageDraw],
+    image_assets: &[crate::image::Image],
 ) -> Result<Vec<u8>, String> {
     let offscreen = Offscreen::new(device, size);
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("hipparchia-offscreen-encoder"),
     });
-    renderer.render(device, queue, &mut encoder, &offscreen.view, size, clear, fills, strokes);
+    renderer.render(
+        device, queue, &mut encoder, &offscreen.view, size, clear, fills, strokes, images, image_assets,
+    );
     offscreen.encode_copy(&mut encoder);
     queue.submit([encoder.finish()]);
     offscreen.map_readback(device)

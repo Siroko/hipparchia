@@ -78,6 +78,16 @@ pub struct Context {
     /// Set by the window runner when "s" is pressed: record the next frame
     /// into an active [`crate::gif::GifMode::OnKey`] GIF recording.
     pub(crate) gif_frame_requested: bool,
+    /// Image draws recorded this frame (`image`/`image_size`), path unresolved.
+    pub(crate) image_draws: Vec<crate::image::ImageDraw>,
+    /// Loaded image textures, indexed via `image_paths`.
+    pub(crate) images: Vec<crate::image::Image>,
+    /// path -> index into `images`.
+    pub(crate) image_paths: std::collections::HashMap<String, usize>,
+    /// path -> decoded pixel dimensions (None if unreadable), cached.
+    pub(crate) image_dims: std::collections::HashMap<String, Option<(u32, u32)>>,
+    /// GPU device/queue, set by the runner once available (for texture upload).
+    pub(crate) gpu: Option<(wgpu::Device, wgpu::Queue)>,
 }
 
 impl Context {
@@ -112,6 +122,11 @@ impl Context {
             duration: None,
             dither: None,
             gif_frame_requested: false,
+            image_draws: Vec::new(),
+            images: Vec::new(),
+            image_paths: std::collections::HashMap::new(),
+            image_dims: std::collections::HashMap::new(),
+            gpu: None,
         }
     }
 
@@ -194,10 +209,25 @@ impl Context {
     }
 
     /// Hand the recorded geometry to the renderer and reset for the next frame.
-    pub(crate) fn take_commands(&mut self) -> (wgpu::Color, Vec<renderer::Vertex>, Vec<renderer::Vertex>) {
+    /// Image draws are resolved to loaded textures here (lazy upload, needs the
+    /// GPU device set by the runner).
+    pub(crate) fn take_commands(
+        &mut self,
+    ) -> (
+        wgpu::Color,
+        Vec<renderer::Vertex>,
+        Vec<renderer::Vertex>,
+        Vec<crate::image::ResolvedImageDraw>,
+    ) {
         let clear = self.clear;
         self.clear = wgpu::Color::WHITE;
-        (clear, std::mem::take(&mut self.fills), std::mem::take(&mut self.strokes))
+        let draws = self.resolve_image_draws();
+        (
+            clear,
+            std::mem::take(&mut self.fills),
+            std::mem::take(&mut self.strokes),
+            draws,
+        )
     }
 }
 

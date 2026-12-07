@@ -7,7 +7,7 @@ disableKinds = ["taxonomy", "term"]
 [params]
   description = "Documentation of the Hipparchia creative coding framework (Rust/WebGPU, GIF-only, 128x128 max, 128 gray levels)"
   # category order for the reference sidebar
-  ref_categories = ["Setup & lifecycle", "Input", "Console", "Color & style", "Shapes", "Modes", "Transform", "Math", "Random", "GIF export", "Post-processing", "Constants & types"]
+  ref_categories = ["Setup & lifecycle", "Input", "Console", "Color & style", "Shapes", "Images", "Modes", "Transform", "Math", "Random", "GIF export", "Post-processing", "Constants & types"]
 
 # mount the sketch files (repo-root examples/) into the docs site so the
 # example pages can show the live .rs source via resources.Get

@@ -118,7 +118,7 @@ mod tests {
         h.no_stroke();
         h.rect_mode(RectMode::Center);
         h.square(64.0, 64.0, 10.0); // -> rect corner form (59, 59, 10, 10)
-        let (_, fills, _) = h.take_commands();
+        let (_, fills, _, _) = h.take_commands();
         assert_eq!(fills.len(), 6);
         assert_eq!(fills[0].pos, [59.0, 59.0]); // top-left corner
         assert_eq!(fills[2].pos, [69.0, 69.0]); // bottom-right corner
@@ -130,7 +130,7 @@ mod tests {
         h.no_stroke();
         h.ellipse_mode(EllipseMode::Radius);
         h.circle(64.0, 64.0, 10.0); // radius 10 -> center (64, 64), r = 10
-        let (_, fills, _) = h.take_commands();
+        let (_, fills, _, _) = h.take_commands();
         // first rim vertex of the fan is at angle 0: (cx + r, cy)
         assert_eq!(fills[1].pos, [74.0, 64.0]);
     }
