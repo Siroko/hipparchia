@@ -48,6 +48,7 @@ body {
   line-height: 1.4;
   color: var(--fg);
   background: var(--bg);
+  overflow-x: clip; /* the full-bleed h1 uses 100vw; clip the scrollbar overflow */
 }
 
 /* emphasis inside paragraphs stays normal weight, inherits color */
@@ -67,11 +68,14 @@ h2 { color: var(--heading); }
 h1 {
   text-align: center;
   font-size: var(--fs-xl);
-  line-height: 1.1;
+  line-height: 1; /* 100% */
   letter-spacing: -0.03em;
   margin: 75px 0 100px;
   padding: 0 10px;
   color: var(--fg);
+  /* full-bleed: escape the 700px container, span the whole viewport width */
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
 }
 
 /* ---- top navigation: left HIPPARCHIA, centered menu, right GitHub ---- */
