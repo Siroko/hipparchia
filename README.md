@@ -12,7 +12,7 @@ Thanks for reading!
 
 ## Docs
 
-https://tim-rodenbroeker.github.io/hipparchia/
+https://tim-rodenbroeker.github.io/Hipparchia/
 
 ## Quickstart
 
