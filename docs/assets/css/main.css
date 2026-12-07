@@ -80,6 +80,7 @@ h1 {
 .home h1 {
   text-transform: uppercase;
   color: #00ff00;
+  font-size: 15vw;
 }
 
 /* ---- top navigation: left HIPPARCHIA, centered menu, right GitHub ---- */
