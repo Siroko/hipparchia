@@ -11,12 +11,13 @@
 </head>
 <body>
   <header class="site-header">
-    <a class="site-title" href="{{ .Site.BaseURL }}">{{ .Site.Title }}</a>
+    <a class="site-title" href="{{ .Site.BaseURL }}">{{ .Site.Title | upper }}</a>
     <nav class="site-nav">
       {{- range .Site.Menus.main }}
       <a href="{{ .URL }}"{{ if eq $.RelPermalink .URL }} class="active"{{ end }}>{{ .Name }}</a>
       {{- end }}
     </nav>
+    <a class="site-github" href="https://github.com/tim-rodenbroeker/hipparchia" target="_blank" rel="noopener">GitHub</a>
   </header>
   {{- if hasPrefix .RelPermalink "/reference/" }}
   {{- $ref := .Site.GetPage "/reference" }}
