@@ -109,6 +109,23 @@ header.site-header .site-links a {
 }
 header.site-header .site-links a:hover { color: var(--link-hover); }
 
+/* burger trigger + mobile overlay (hidden on desktop) */
+#nav-trigger {
+  display: none;
+  justify-self: end;
+  background: none;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  padding: 0;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--fg);
+  cursor: pointer;
+}
+#nav-overlay { display: none; }
+#nav-silk { display: none; }
+
 nav.site-nav { display: flex; gap: 0.25rem; justify-self: center; }
 
 nav.site-nav a {
@@ -294,8 +311,56 @@ ul.pages .desc { color: var(--muted); }
   }
 }
 
+/* ---- mobile: burger + overlay nav (128kb.eu pattern) ---- */
+
+@media (max-width: 48rem) {
+  nav.site-nav, header.site-header .site-links { display: none; }
+  header.site-header { grid-template-columns: 1fr auto; padding: 0.9rem 1.25rem; }
+  #nav-trigger { display: block; }
+
+  #nav-overlay {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: -100%;
+    width: 80%;
+    height: 100%;
+    background: #00ff00;
+    z-index: 999999;
+    transition: left 0.2s ease;
+    padding: 1rem;
+  }
+  body.nav-open #nav-overlay { left: 0; }
+  #nav-overlay a {
+    display: block;
+    color: #000;
+    text-decoration: none;
+    padding: 0.4rem 0;
+    font-size: var(--fs-md);
+  }
+  #nav-overlay a.active { color: #fff; }
+
+  #nav-silk {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100vh;
+    background: #fff;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 9999;
+  }
+  body.nav-open #nav-silk {
+    display: block;
+    opacity: 0.6;
+    pointer-events: all;
+    cursor: pointer;
+  }
+}
+
 @media (max-width: 600px) {
   h1 { margin: 0; padding: 40px 10px 50px; text-align: left; }
-  header.site-header { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; padding: 0.9rem 1.25rem; }
   div.content { padding: 1.25rem 15px; }
 }

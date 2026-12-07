@@ -8,6 +8,7 @@
   {{- $css := resources.Get "css/main.css" }}
   {{- if $css }}<link rel="stylesheet" href="{{ $css.RelPermalink }}">{{ end }}
   <script src="/js/copy.js" defer></script>
+  <script src="/js/nav.js" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -21,7 +22,18 @@
       <a href="https://128kb.eu" target="_blank" rel="noopener">128KB</a>
       <a href="https://github.com/tim-rodenbroeker/hipparchia" target="_blank" rel="noopener">GitHub</a>
     </div>
+    <button id="nav-trigger" type="button" aria-label="Menu">Menu</button>
   </header>
+  <div id="nav-overlay">
+    <nav>
+      {{- range .Site.Menus.main }}
+      <a href="{{ .URL }}"{{ if eq $.RelPermalink .URL }} class="active"{{ end }}>{{ .Name }}</a>
+      {{- end }}
+      <a href="https://128kb.eu" target="_blank" rel="noopener">128KB</a>
+      <a href="https://github.com/tim-rodenbroeker/hipparchia" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+  <div id="nav-silk"></div>
   {{- if hasPrefix .RelPermalink "/reference/" }}
   {{- $ref := .Site.GetPage "/reference" }}
   <div class="with-sidebar">
