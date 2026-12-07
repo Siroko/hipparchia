@@ -4,7 +4,7 @@
 <div class="example-grid">
   {{- range .Pages }}
   <a class="example-card" href="{{ .RelPermalink }}">
-    <img src="{{ .Params.gif }}" alt="{{ .Title }}" width="128" height="128" loading="lazy">
+    <img src="{{ (urls.Parse $.Site.BaseURL).Path }}{{ strings.TrimPrefix "/" .Params.gif }}" alt="{{ .Title }}" width="128" height="128" loading="lazy">
     <span>{{ .Title }}</span>
   </a>
   {{- end }}

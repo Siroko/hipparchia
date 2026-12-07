@@ -2,7 +2,7 @@
 <article>
   <h1>{{ .Title }}</h1>
   {{- with .Params.example_gif }}
-  <p><img class="example-gif" src="{{ . }}" alt="{{ $.Title }} example" width="192" height="192"></p>
+  <p><img class="example-gif" src="{{ (urls.Parse $.Site.BaseURL).Path }}{{ strings.TrimPrefix "/" . }}" alt="{{ $.Title }} example" width="192" height="192"></p>
   {{- end }}
   <p>{{ .Description }}</p>
   {{- with .Params.arguments }}

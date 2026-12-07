@@ -3,7 +3,7 @@
   <h1>{{ .Title }}</h1>
   <p>{{ .Description }}</p>
   <p>
-    <img class="example-gif" src="{{ .Params.gif }}" alt="{{ .Title }}" width="256" height="256">
+    <img class="example-gif" src="{{ (urls.Parse $.Site.BaseURL).Path }}{{ strings.TrimPrefix "/" .Params.gif }}" alt="{{ .Title }}" width="256" height="256">
   </p>
   <p>Run with <code>{{ .Params.run }}</code> — writes <code>{{ .Params.gif_name }}</code> into the working directory.</p>
   {{- with .Content }}

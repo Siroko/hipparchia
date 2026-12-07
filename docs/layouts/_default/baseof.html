@@ -7,8 +7,8 @@
   <meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ .Site.Params.description }}{{ end }}">
   {{- $css := resources.Get "css/main.css" }}
   {{- if $css }}<link rel="stylesheet" href="{{ $css.RelPermalink }}">{{ end }}
-  <script src="/js/copy.js" defer></script>
-  <script src="/js/nav.js" defer></script>
+  <script src="{{ (urls.Parse $.Site.BaseURL).Path }}js/copy.js" defer></script>
+  <script src="{{ (urls.Parse $.Site.BaseURL).Path }}js/nav.js" defer></script>
 </head>
 <body{{ if .IsHome }} class="home"{{ end }}>
   <header class="site-header">
