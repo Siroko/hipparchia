@@ -66,6 +66,9 @@ no `Cargo.toml` entry needed — see [DEVELOPMENT.md](https://github.com/tim-rod
 cargo run --example my_sketch
 ```
 
+More starting points: the [Boilerplates](/boilerplates/) page (GIF recording,
+state, mouse, image).
+
 ## The rules in one minute
 
 - Canvas and GIF are at most **128 x 128 px**; `size(w, h)` is clamped.
