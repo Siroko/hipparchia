@@ -7,9 +7,7 @@ user-facing docs live at https://timrodenbroeker.github.io/hipparchia/ .)
 
 ```
 ├── Cargo.toml
-├── build.rs            # generates the sketch registry for the CLI binary
 ├── src/
-│   ├── bin/hipparchia.rs  # CLI: `hipparchia <sketch>` runs any example by name
 │   ├── lib.rs          # Sketch trait, run() (window), run_headless(), constants, prelude
 │   ├── app.rs          # sketch window: winit event loop + live WebGPU surface
 │   ├── context.rs      # Context struct: the single home of all fields + canvas state
@@ -42,10 +40,7 @@ Sketches are plain Rust files in `examples/`. Cargo autodiscovers
 examples/my_sketch.rs
 ```
 
-Then `cargo run --example my_sketch` works — or via the CLI binary, which
-embeds all examples and dispatches by name: `cargo run --bin hipparchia --
-my_sketch` (after `cargo install --path .` just `hipparchia my_sketch`,
-`hipparchia --list` shows all).
+Then `cargo run --example my_sketch` works.
 
 ## Adding a command
 

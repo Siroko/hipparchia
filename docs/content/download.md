@@ -1,15 +1,7 @@
 ---
 title: "Download"
-description: "Get Hipparchia v0.1.0: install the hipparchia CLI binary with cargo, clone the repo, or grab the source from the GitHub release."
+description: "Get Hipparchia v0.1.0: clone the repo and run an example, or grab the source from the GitHub release."
 ---
-
-## Install the CLI binary (v0.1.0)
-
-```bash
-cargo install --git https://github.com/timrodenbroeker/hipparchia.git --tag v0.1.0
-hipparchia --list      # all sketches
-hipparchia rectangle   # run one
-```
 
 ## Clone the repo and run an example
 

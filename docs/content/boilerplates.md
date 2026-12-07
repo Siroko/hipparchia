@@ -7,8 +7,6 @@ Copy one of these into `examples/my_sketch.rs` and run it:
 
 ```bash
 cargo run --example my_sketch
-# or with the CLI binary:
-hipparchia my_sketch
 ```
 
 ## Minimal

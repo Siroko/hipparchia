@@ -81,14 +81,7 @@ pub mod prelude {
 /// Derive a snake_case sketch name from the type name — for examples this is
 /// the binary/module name (e.g. `random_lines::RandomLines` -> `random_lines`).
 /// Used to name exported GIFs (`<name>-1.gif`, `<name>-2.gif`, ...).
-/// The `HIPPARCHIA_SKETCH_NAME` env var overrides this (used by the
-/// `hipparchia <sketch>` CLI binary, which embeds all examples in one crate).
 pub(crate) fn sketch_name<S: 'static>() -> String {
-    if let Ok(n) = std::env::var("HIPPARCHIA_SKETCH_NAME") {
-        if !n.is_empty() {
-            return n;
-        }
-    }
     let full = std::any::type_name::<S>();
     let first = full.split("::").next().unwrap_or(full);
     let mut out = String::new();
