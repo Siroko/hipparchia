@@ -81,7 +81,7 @@ These are the deliberate design constraints of the framework. They define what a
 
 ### Color
 
-- 128 gray levels: 0 (black) ..= 127 (white), via `hipparchia::GRAY_LEVELS`. `fill`/`stroke`/`background` take a single `u8` gray level; values above 127 are clamped. Two exceptions break the grayscale rule: `highlight()` fills pure green `#00ff00`, and `image()`/`image_size()` draw image files (PNG/JPG/GIF/…) converted to grayscale.
+- 128 gray levels: 0 (black) ..= 127 (white), via `hipparchia::GRAY_LEVELS`. `fill`/`stroke`/`background` take a single `u8` gray level; values above 127 are clamped. Two exceptions break the grayscale rule: `highlight(color)` fills one of the six spot colors (`HighlightColor`: `#ff0000`, `#00ff00`, `#0000ff`, `#ffff00`, `#ff00ff`, `#00ffff`) — chosen once per sketch, the first call locks the color — and `image()`/`image_size()` draw image files (PNG/JPG/GIF/…) converted to grayscale.
 - Gray level `g` is rendered as intensity `g / 127`.
 - `dither(algorithm, colors)` post-processes each frame and quantizes the canvas to `colors` gray levels (clamped to `2..=16`).
 

@@ -111,7 +111,7 @@ fn main() {
 ## Mouse interaction
 
 `mouse_x` / `mouse_y` are canvas coordinates, `mouse_pressed` is true while a
-button is held. `highlight()` fills the one spot color, green `#00ff00`:
+button is held. `highlight(color)` fills one of the six spot colors — here blue `#0000ff`, locked on the first call:
 
 ```rust
 use hipparchia::prelude::*;
@@ -130,7 +130,7 @@ impl Sketch for MySketch {
         if h.mouse_pressed {
             h.fill(0);
         } else {
-            h.highlight(); // green #00ff00 — the one color exception
+            h.highlight(HighlightColor::Blue); // #0000ff spot color — locked on the first call
         }
         h.circle(h.mouse_x as f32, h.mouse_y as f32, 24.0);
     }

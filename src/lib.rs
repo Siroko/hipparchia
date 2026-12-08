@@ -2,8 +2,9 @@
 //!
 //! Ground rules: the canvas is at most [`MAX_SIZE`] x [`MAX_SIZE`] pixels and
 //! everything is drawn in **128 gray levels** (0 = black, 127 = white) — no
-//! color, with two exceptions: [`Context::highlight`] fills shapes in pure
-//! green `#00ff00`, and [`Context::image`]/[`Context::image_size`] draw image
+//! color, with two exceptions: [`Context::highlight`] fills shapes in one of
+//! the six [`HighlightColor`] spot colors (chosen once per sketch — the first
+//! call locks the color), and [`Context::image`]/[`Context::image_size`] draw image
 //! files converted to the same 128 gray levels. [`run`] always opens a sketch **window** showing the live canvas;
 //! [`Context::zoom`] scales that window (preview only). If the sketch calls
 //! [`Context::save_gif`] in `setup`, an animated GIF is exported in parallel
@@ -59,7 +60,7 @@ mod renderer;
 mod shapes;
 mod transform;
 
-pub use color::StrokeCap;
+pub use color::{HighlightColor, StrokeCap};
 pub use context::Context;
 pub use dither::DitherAlgorithm;
 pub use gif::GifMode;
@@ -69,7 +70,7 @@ pub use random::{random_max, random_range, random_unit};
 
 /// Convenience import for sketches: `use hipparchia::prelude::*;`
 pub mod prelude {
-    pub use crate::color::StrokeCap;
+    pub use crate::color::{HighlightColor, StrokeCap};
     pub use crate::dither::DitherAlgorithm;
     pub use crate::gif::GifMode;
     pub use crate::math::{cos, map, sin, tan};
@@ -242,7 +243,7 @@ mod tests {
         fn draw(&mut self, h: &mut Context) {
             h.background(0);
             h.no_stroke();
-            h.highlight();
+            h.highlight(HighlightColor::Green);
             h.rect(8.0, 8.0, 16.0, 16.0);
         }
     }

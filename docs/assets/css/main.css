@@ -22,10 +22,10 @@
   --muted: #aaaaaa;
   --border: #dddddd; /* only used for table cells */
   --bg: #ffffff;
-  --accent: #00ff00;
-  --link: #00ff00;
+  --accent: #0000ff;
+  --link: #0000ff;
   --link-hover: #000000;
-  --heading: #00ff00;
+  --heading: #0000ff;
   --code-bg: #f1f1f1;
   --sidebar-w: 13rem;
 
@@ -76,10 +76,10 @@ h1 {
   margin-left: calc(50% - 50vw);
 }
 
-/* home page h1: uppercase + green (like the logo) */
+/* home page h1: uppercase + cyan */
 .home h1 {
   text-transform: uppercase;
-  color: #00ff00;
+  color: #00ffff;
   font-size: 15vw;
 }
 
@@ -100,7 +100,7 @@ header.site-header .site-title {
   justify-self: start;
   font-size: var(--fs-base);
   text-decoration: none;
-  color: #00ff00;
+  color: #00ffff;
 }
 
 header.site-header .site-links {
@@ -253,7 +253,7 @@ pre code, pre code * {
   font: inherit;
   font-size: var(--fs-sm);
   padding: 0.1rem 0.5rem;
-  background: #00ff00;
+  background: #0000ff;
   color: #000;
   border: none;
   outline: none;
@@ -381,7 +381,7 @@ img.example-gif {
     left: -100%;
     width: 80%;
     height: 100%;
-    background: #00ff00;
+    background: #0000ff;
     z-index: 999999;
     transition: left 0.2s ease;
     padding: 1rem;
@@ -421,7 +421,7 @@ img.example-gif {
   div.content { padding: 1.25rem 15px; }
 }
 
-/* wordmark (svg has fill #00ff00 baked in): fixed bottom-right corner */
+/* wordmark (svg has fill #0000ff baked in): fixed bottom-right corner */
 .wordmark {
   position: fixed;
   right: 0;

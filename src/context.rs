@@ -44,6 +44,10 @@ pub struct Context {
     pub(crate) do_fill: bool,
     /// Whether shapes are stroked (`stroke` sets this, `no_stroke` clears it).
     pub(crate) do_stroke: bool,
+    /// Spot color locked by the first `highlight` call (None = not chosen yet).
+    pub(crate) highlight_color: Option<crate::color::HighlightColor>,
+    /// Whether the "spot color already locked" warning was already printed.
+    pub(crate) highlight_color_warned: bool,
     /// How rect()/square() interpret their arguments (set by `rect_mode`).
     pub(crate) rect_mode: RectMode,
     /// How ellipse()/circle() interpret their arguments (set by `ellipse_mode`).
@@ -107,6 +111,8 @@ impl Context {
             stroke_weight: 1.0,
             do_fill: true,
             do_stroke: true,
+            highlight_color: None,
+            highlight_color_warned: false,
             rect_mode: RectMode::Corner, // Processing default
             ellipse_mode: EllipseMode::Center, // Processing default
             pending_size: None,

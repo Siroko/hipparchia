@@ -1,8 +1,9 @@
 //! Gray-level color state on the [`Context`]: `background`, `fill`, `stroke`,
 //! `no_fill`, `no_stroke` and `stroke_weight`. TRCC has no color — everything
 //! is one of [`GRAY_LEVELS`] gray levels (0 = black, 127 = white), with a
-//! single exception: [`Context::highlight`] sets the fill to pure green
-//! `#00ff00`.
+//! single exception: [`Context::highlight`] sets the fill to one of the six
+//! [`HighlightColor`] spot colors (locked by the first call — one spot color
+//! per sketch).
 
 use crate::context::Context;
 use crate::GRAY_LEVELS;
@@ -14,6 +15,40 @@ use crate::GRAY_LEVELS;
 pub enum StrokeCap {
     /// Butt cap — the line ends exactly at the endpoint (the only style).
     Rect,
+}
+
+/// The six spot colors — the only non-gray colors in the framework (the six
+/// non-black/white corners of the RGB cube). Pass one to
+/// [`Context::highlight`] to fill shapes in that color, like Processing's
+/// `fill(#00ff00)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HighlightColor {
+    /// `#ff0000`
+    Red,
+    /// `#00ff00`
+    Green,
+    /// `#0000ff`
+    Blue,
+    /// `#ffff00`
+    Yellow,
+    /// `#ff00ff`
+    Magenta,
+    /// `#00ffff`
+    Cyan,
+}
+
+impl HighlightColor {
+    /// Linear RGBA intensity in [0, 1].
+    pub(crate) fn rgba(self) -> [f32; 4] {
+        match self {
+            HighlightColor::Red => [1.0, 0.0, 0.0, 1.0],
+            HighlightColor::Green => [0.0, 1.0, 0.0, 1.0],
+            HighlightColor::Blue => [0.0, 0.0, 1.0, 1.0],
+            HighlightColor::Yellow => [1.0, 1.0, 0.0, 1.0],
+            HighlightColor::Magenta => [1.0, 0.0, 1.0, 1.0],
+            HighlightColor::Cyan => [0.0, 1.0, 1.0, 1.0],
+        }
+    }
 }
 
 /// Map a gray level (0..=127, clamped) to a linear RGBA intensity in [0, 1].
@@ -40,10 +75,23 @@ impl Context {
         self.do_fill = true;
     }
 
-    /// Set the fill to the one non-gray exception color: pure green `#00ff00`
-    /// (like Processing's `fill(#00ff00)`). Takes no arguments.
-    pub fn highlight(&mut self) {
-        self.fill = [0.0, 1.0, 0.0, 1.0];
+    /// Set the fill to a spot color (like Processing's `fill(#00ff00)`):
+    /// `h.highlight(HighlightColor::Blue)` fills pure blue `#0000ff`, and so
+    /// on. The spot color can be chosen **only once per sketch** — the first
+    /// call locks it and later calls keep that color (they still re-enable
+    /// filling, so calling `highlight` every frame in `draw` is fine).
+    pub fn highlight(&mut self, color: HighlightColor) {
+        match self.highlight_color {
+            None => self.highlight_color = Some(color),
+            Some(locked) if locked != color => {
+                if !self.highlight_color_warned {
+                    self.highlight_color_warned = true;
+                    eprintln!("highlight: spot color already locked to {locked:?}; ignoring {color:?}");
+                }
+            }
+            _ => {}
+        }
+        self.fill = self.highlight_color.unwrap().rgba();
         self.do_fill = true;
     }
 
@@ -100,12 +148,46 @@ mod tests {
     fn highlight_is_pure_00ff00_and_enables_fill() {
         let mut h = Context::new(128, 128);
         h.fill(64);
-        h.highlight();
+        h.highlight(HighlightColor::Green);
         assert_eq!(h.fill, [0.0, 1.0, 0.0, 1.0]); // #00ff00, not a gray level
         assert!(h.do_fill);
         h.no_fill();
-        h.highlight(); // re-enables fill, like fill()
+        h.highlight(HighlightColor::Green); // re-enables fill, like fill()
         assert!(h.do_fill);
         assert_eq!(h.fill, [0.0, 1.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn highlight_colors_map_to_the_six_rgb_corners() {
+        let cases = [
+            (HighlightColor::Red, [1.0, 0.0, 0.0, 1.0]),     // #ff0000
+            (HighlightColor::Green, [0.0, 1.0, 0.0, 1.0]),   // #00ff00
+            (HighlightColor::Blue, [0.0, 0.0, 1.0, 1.0]),    // #0000ff
+            (HighlightColor::Yellow, [1.0, 1.0, 0.0, 1.0]),  // #ffff00
+            (HighlightColor::Magenta, [1.0, 0.0, 1.0, 1.0]), // #ff00ff
+            (HighlightColor::Cyan, [0.0, 1.0, 1.0, 1.0]),    // #00ffff
+        ];
+        for (color, expected) in cases {
+            let mut h = Context::new(128, 128); // fresh context: first call locks the color
+            h.highlight(color);
+            assert_eq!(h.fill, expected, "{color:?}");
+            assert!(h.do_fill, "{color:?}");
+        }
+    }
+
+    #[test]
+    fn highlight_locks_the_first_color_for_the_sketch() {
+        let mut h = Context::new(128, 128);
+        h.highlight(HighlightColor::Blue);
+        assert_eq!(h.fill, [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(h.highlight_color, Some(HighlightColor::Blue));
+        h.no_fill();
+        h.highlight(HighlightColor::Red); // different color: ignored, still re-enables fill
+        assert_eq!(h.fill, [0.0, 0.0, 1.0, 1.0]);
+        assert!(h.do_fill);
+        assert_eq!(h.highlight_color, Some(HighlightColor::Blue));
+        h.highlight(HighlightColor::Blue); // same color again: fine
+        assert_eq!(h.fill, [0.0, 0.0, 1.0, 1.0]);
+        assert!(h.do_fill);
     }
 }
