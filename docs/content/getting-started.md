@@ -70,18 +70,24 @@ cargo run --example my_sketch
 More starting points: the [Boilerplates](/boilerplates/) page (GIF recording,
 state, mouse, image).
 
-## The rules in one minute
+## Limits
 
-- Canvas and GIF are at most **128 x 128 px**; `size(w, h)` is clamped.
-- **128 gray levels** (0 = black, 127 = white): `fill`, `stroke`,
-  `background` take one `u8` — with two color exceptions: `highlight()`
-  (green `#00ff00`) and `image()` (image files, rendered in grayscale).
-- `zoom(factor)` scales only the preview **window** (sharp, pixelated) — never
-  the canvas or the GIF.
-- Output is **GIF only**: `save_gif(fps, frames, mode)` writes `<sketch>-1.gif`,
-  `<sketch>-2.gif`, ... ; `save_gif_to("out.gif", fps, frames, mode)` uses a fixed
-  path.
-- A sketch runs until the window is closed, `h.exit()` is called, or
-  `h.dur(n)` frames have elapsed.
+These are the deliberate design constraints of the framework. They define what a Hipparchia sketch is.
+
+### Size
+
+- Canvas and exported GIF are at most 128 × 128 px (`hipparchia::MAX_SIZE`). `size(w, h)` is clamped to that.
+- `zoom(factor)` scales only the preview window (canvas × factor, pixelated). It never changes the canvas or the GIF size.
+
+### Color
+
+- 128 gray levels: 0 (black) ..= 127 (white), via `hipparchia::GRAY_LEVELS`. `fill`/`stroke`/`background` take a single `u8` gray level; values above 127 are clamped. Two exceptions break the grayscale rule: `highlight()` fills pure green `#00ff00`, and `image()`/`image_size()` draw image files (PNG/JPG/GIF/…) converted to grayscale.
+- Gray level `g` is rendered as intensity `g / 127`.
+- `dither(algorithm, colors)` post-processes each frame and quantizes the canvas to `colors` gray levels (clamped to `2..=16`).
+
+### Output
+
+- GIF export only — there is no PNG or frame-sequence output. `save_gif(fps, frames, mode)` names the file after the sketch with a running suffix (`<sketch>-1.gif`, `<sketch>-2.gif`, …); `save_gif_to(path, fps, frames, mode)` uses an explicit path. `mode` is `GifMode::EveryFrame` (record every frame) or `GifMode::OnKey` (record a frame only when "s" is pressed in the window).
+- A sketch runs until the window is closed, `h.exit()` is called, or the length set with `dur(frames)` in `setup` is reached.
 
 All commands are documented in the [Reference](/reference/).

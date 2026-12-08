@@ -1,11 +1,18 @@
 {{ define "main" }}
 {{ .Content }}
+{{- $hidden := slice "Examples" "Reference" }}
+{{- $sections := slice }}
+{{- range .Site.Sections }}
+  {{- if not (in $hidden .Title) }}{{ $sections = $sections | append . }}{{ end }}
+{{- end }}
+{{- with $sections }}
 <ul class="pages">
-  {{- range .Site.Sections }}
+  {{- range . }}
   <li>
     <a href="{{ .RelPermalink }}">{{ .Title }}</a>
     {{- with .Description }} <span class="desc">&mdash; {{ . }}</span>{{ end }}
   </li>
   {{- end }}
 </ul>
+{{- end }}
 {{ end }}
