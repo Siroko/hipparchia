@@ -435,3 +435,8 @@ ul.pages .desc { color: var(--muted); }
   line-height: 0;
   width: 112px;
 }
+
+/* no wordmark on mobile */
+@media (max-width: 48rem) {
+  .wordmark { display: none; }
+}
