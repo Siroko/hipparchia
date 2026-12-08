@@ -100,7 +100,7 @@ header.site-header .site-title {
   justify-self: start;
   font-size: var(--fs-base);
   text-decoration: none;
-  color: #00ffff;
+  color: #0000ff;
 }
 
 header.site-header .site-links {
@@ -253,7 +253,7 @@ pre code, pre code * {
   font: inherit;
   font-size: var(--fs-sm);
   padding: 0.1rem 0.5rem;
-  background: #0000ff;
+  background: #00ffff;
   color: #000;
   border: none;
   outline: none;
@@ -267,7 +267,7 @@ pre code, pre code * {
   outline: none;
   box-shadow: none;
 }
-.copy-btn:hover { color: #fff; }
+.copy-btn:hover { background: #000000; color: #ffffff; }
 
 table {
   border-collapse: collapse;
