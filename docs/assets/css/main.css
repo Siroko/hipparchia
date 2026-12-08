@@ -425,12 +425,13 @@ ul.pages .desc { color: var(--muted); }
   div.content { padding: 1.25rem 15px; }
 }
 
-/* footer: full-width wordmark (svg has fill #00ff00 baked in) */
-.site-footer {
-  padding: 0 10px 40px;
-}
+/* wordmark (svg has fill #00ff00 baked in): fixed bottom-right corner */
 .wordmark {
-  width: 100%;
-  height: auto;
-  display: block;
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  z-index: 97;
+  padding: 10px;
+  line-height: 0;
+  width: 112px;
 }
