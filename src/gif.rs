@@ -106,7 +106,9 @@ impl Context {
                         return true;
                     }
                 };
-                let _ = encoder.set_repeat(gif::Repeat::Infinite);
+                if let Err(e) = encoder.set_repeat(gif::Repeat::Infinite) {
+                    eprintln!("save_gif: cannot set infinite repeat: {e}");
+                }
                 rec.encoder = Some(encoder);
             }
             // quantize RGBA to a local palette (NeuQuant) and build the frame

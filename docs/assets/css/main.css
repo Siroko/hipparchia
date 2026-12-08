@@ -344,10 +344,6 @@ img.example-gif {
   background: #000;
 }
 
-ul.pages { list-style: none; padding-left: 0; }
-ul.pages li { margin: 0.4rem 0; }
-ul.pages .desc { color: var(--muted); }
-
 /* below ~1120px the fixed sidebar would overlap the centered 700px column:
    the sidebar becomes a compact, wrapping index on top (collapsible via
    the details/summary) instead of a tall vertical list */

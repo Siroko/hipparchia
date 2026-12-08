@@ -43,5 +43,24 @@ pub(crate) fn create_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
     }))
     .map_err(|e| format!("request_device failed: {e}"))?;
 
+    install_error_handler(&device);
     Ok((device, queue))
+}
+
+/// Print every uncaptured wgpu error (validation, out-of-memory, internal) to
+/// stderr. wgpu reports these through the `log` facade by default, which is
+/// silent here because no logger is installed — without this handler GPU-side
+/// errors (bad pipeline, buffer misuse, ...) would vanish without a trace.
+pub(crate) fn install_error_handler(device: &wgpu::Device) {
+    device.on_uncaptured_error(Box::new(|err| match err {
+        wgpu::Error::Validation { description, source } => {
+            eprintln!("wgpu validation error: {description}\n  caused by: {source}");
+        }
+        wgpu::Error::OutOfMemory { source } => {
+            eprintln!("wgpu out-of-memory error: {source}");
+        }
+        wgpu::Error::Internal { description, source } => {
+            eprintln!("wgpu internal error: {description}\n  caused by: {source}");
+        }
+    }));
 }

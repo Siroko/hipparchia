@@ -97,6 +97,7 @@ impl<S: Sketch> App<S> {
             trace: wgpu::Trace::Off,
         }))
         .expect("failed to create device");
+        crate::renderer::install_error_handler(&device);
 
         let caps = surface.get_capabilities(&adapter);
         let format = caps
@@ -161,8 +162,9 @@ impl<S: Sketch> App<S> {
 
         let frame = match surface.get_current_texture() {
             Ok(frame) => frame,
-            Err(_) => {
-                // surface lost (e.g. during resize): reconfigure, retry next frame
+            Err(e) => {
+                // surface lost/outdated (e.g. during resize): log it, reconfigure, retry next frame
+                eprintln!("surface: cannot acquire frame: {e} (reconfiguring)");
                 surface.configure(device, config);
                 window.request_redraw();
                 return;

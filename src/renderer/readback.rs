@@ -77,7 +77,9 @@ impl Offscreen {
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        let _ = device.poll(wgpu::PollType::Wait);
+        device
+            .poll(wgpu::PollType::Wait)
+            .map_err(|e| format!("device poll failed: {e}"))?;
         rx.recv()
             .map_err(|e| format!("map channel closed: {e}"))?
             .map_err(|e| format!("buffer map failed: {e}"))?;
