@@ -21,3 +21,7 @@ wgpu = "=25.0.2"
 winit = { version = "=0.30.13", default-features = false, features = ["x11", "rwh_06"] }
 pollster = "1"
 image = "0.25"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

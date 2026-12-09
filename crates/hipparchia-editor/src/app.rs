@@ -1,24 +1,33 @@
-use crate::code_editor::{severity_color, show_code_editor};
+use crate::code_editor::show_code_editor;
 use crate::compiler::{BuildEvent, BuildWorker, CompilerConfig};
 use crate::diagnostics::{CompilerDiagnostic, DiagnosticSeverity};
 use crate::gif_export::{
     export_gif_to_file, format_kb, is_within_budget, show_gif_preview_window, ExportedGifPreview,
-    GifExportEvent, DEFAULT_EXPORT_FPS, DEFAULT_EXPORT_FRAMES,
+    GifExportEvent, GifExportPlugin, DEFAULT_EXPORT_FPS, DEFAULT_EXPORT_FRAMES,
 };
+use crate::help::show_help_overlay;
 use crate::library::{
     create_sketch_from_template, duplicate_example_to_dir, list_user_sketches,
     materialize_bundled_assets, materialize_example_source, BundledExample, BundledTemplate,
+    BUNDLED_TEMPLATES,
 };
+use crate::output_pane::{show_output_pane, OutputAction, OutputPaneState, OutputPlugin, OutputTab};
+use crate::plugin::PluginRegistry;
 use crate::runner::{SketchError, SketchRunner};
 use crate::settings::EditorSettings;
-use crate::sidebar::{show_sidebar, ActiveSidebarItem, SidebarAction};
+use crate::sidebar::{
+    show_explorer, ActiveSidebarItem, ExplorerPlugin, ExplorerState, SidebarAction,
+};
 use crate::starter::{ensure_default_sketch_file, DEFAULT_SKETCH_SOURCE};
-use crate::syntax::RustSyntaxHighlighter;
+use crate::syntax::{RustSyntaxHighlighter, SyntaxPlugin};
+use crate::theme::{
+    apply_theme, install_embedded_font, pane_header, thin_hrule, MonoPalette,
+};
 use crate::toolchain::{ToolchainResolver, ToolchainStatus};
 use crate::watcher::{SketchWatcher, WatchEvent};
 use eframe::egui::{
-    self, Color32, ColorImage, DragValue, FontId, Key, KeyboardShortcut, Modifiers, RichText,
-    ScrollArea, Stroke, TextEdit, TextureHandle, TextureOptions, Vec2,
+    self, ColorImage, DragValue, Key, KeyboardShortcut, Margin, Modifiers, RichText, Stroke,
+    TextureHandle, TextureOptions, Vec2,
 };
 use std::collections::VecDeque;
 use std::fs;
@@ -29,7 +38,23 @@ use std::time::{Duration, Instant};
 
 const SAVE_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const OPEN_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
-const JUMP_HIGHLIGHT_DURATION: Duration = Duration::from_millis(1600);
+const NEW_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
+const EXPLORER_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::B);
+const OUTPUT_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::J);
+const EXPORT_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
+const PLAY_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::P);
+const RESTART_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::R);
+const LOOP_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::L);
+const DUP_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
+const THEME_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
+const HELP_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Slash);
+const SYNTAX_SHORTCUT: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::H);
+const FOCUS_1_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Num1);
+const FOCUS_2_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Num2);
+const FOCUS_3_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Num3);
+const FOCUS_4_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Num4);
+
 const MAX_CONSOLE_LOGS: usize = 200;
 
 /// Optional launch arguments for [`EditorApp`].
@@ -64,18 +89,20 @@ impl LaunchOptions {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FocusedPane {
+    Explorer,
+    Code,
+    Render,
+    Output,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum BuildUiState {
     Idle,
-    Building { started_at: Instant },
+    Building,
     Ready { duration: Duration },
     Failed { summary: String, duration: Duration },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OutputTab {
-    Problems,
-    RawOutput,
 }
 
 #[derive(Debug, Clone)]
@@ -151,6 +178,14 @@ impl ActiveSketch {
 }
 
 pub struct EditorApp {
+    // Theme & plugin registry
+    dark_mode: bool,
+    palette: MonoPalette,
+    plugins: PluginRegistry,
+    focused_pane: FocusedPane,
+    request_code_focus: bool,
+    help_open: bool,
+
     // Document & library state
     document: Option<DocumentSource>,
     code: String,
@@ -158,19 +193,21 @@ pub struct EditorApp {
     dirty: bool,
     pending_external_contents: Option<String>,
     io_error: Option<String>,
+    cursor_line_col: (usize, usize),
 
-    // Sidebar & settings
+    // Explorer & settings
     settings: EditorSettings,
     sidebar_open: bool,
-    sidebar_filter: String,
+    explorer_state: ExplorerState,
     user_sketches: Vec<PathBuf>,
     bundled_assets_dir: Option<PathBuf>,
 
-    // Code editor visuals & inline diagnostics
+    // Code editor syntax & inline diagnostics
+    syntax_enabled: bool,
     highlighter: RustSyntaxHighlighter,
     diagnostics: Vec<CompilerDiagnostic>,
     pending_jump: Option<(usize, usize)>,
-    highlighted_line: Option<(usize, Instant)>,
+    highlighted_line: Option<usize>,
 
     // Toolchain & compiler
     toolchain_status: ToolchainStatus,
@@ -182,8 +219,7 @@ pub struct EditorApp {
     compiler_output: String,
     sketch_logs: VecDeque<String>,
     latest_applied_build_id: u64,
-    bottom_panel_open: bool,
-    output_tab: OutputTab,
+    output_state: OutputPaneState,
 
     // File watcher
     watcher: Option<SketchWatcher>,
@@ -224,6 +260,20 @@ impl EditorApp {
     }
 
     pub fn with_options(cc: &eframe::CreationContext<'_>, options: LaunchOptions) -> Self {
+        install_embedded_font(&cc.egui_ctx);
+
+        let settings = EditorSettings::load();
+        let dark_mode = settings
+            .dark_mode
+            .unwrap_or_else(|| cc.egui_ctx.global_style().visuals.dark_mode);
+        let palette = apply_theme(&cc.egui_ctx, dark_mode);
+
+        let mut plugins = PluginRegistry::default();
+        plugins.register_plugin(&SyntaxPlugin);
+        plugins.register_plugin(&ExplorerPlugin);
+        plugins.register_plugin(&OutputPlugin);
+        plugins.register_plugin(&GifExportPlugin);
+
         let (build_tx, build_rx) = mpsc::channel();
         let (watch_tx, watch_rx) = mpsc::channel();
         let (gif_tx, gif_rx) = mpsc::channel();
@@ -232,7 +282,6 @@ impl EditorApp {
         let compiler_config = CompilerConfig::default();
         let bundled_assets_dir = materialize_bundled_assets(&compiler_config.cache_root).ok();
 
-        let settings = EditorSettings::load();
         let user_sketches = settings
             .my_sketches_dir
             .as_deref()
@@ -247,17 +296,25 @@ impl EditorApp {
         });
 
         let mut app = Self {
+            dark_mode,
+            palette,
+            plugins,
+            focused_pane: FocusedPane::Code,
+            request_code_focus: false,
+            help_open: false,
             document: None,
             code: DEFAULT_SKETCH_SOURCE.to_string(),
             last_disk_contents: DEFAULT_SKETCH_SOURCE.to_string(),
             dirty: false,
             pending_external_contents: None,
             io_error: None,
+            cursor_line_col: (1, 1),
             settings,
             sidebar_open: true,
-            sidebar_filter: String::new(),
+            explorer_state: ExplorerState::default(),
             user_sketches,
             bundled_assets_dir,
+            syntax_enabled: true,
             highlighter: RustSyntaxHighlighter::default(),
             diagnostics: Vec::new(),
             pending_jump: None,
@@ -271,8 +328,7 @@ impl EditorApp {
             compiler_output: String::new(),
             sketch_logs: VecDeque::new(),
             latest_applied_build_id: 0,
-            bottom_panel_open: true,
-            output_tab: OutputTab::Problems,
+            output_state: OutputPaneState::default(),
             watcher: None,
             watch_tx,
             watch_rx,
@@ -334,6 +390,13 @@ impl EditorApp {
         }
     }
 
+    fn invert_theme(&mut self, ctx: &egui::Context) {
+        self.dark_mode = !self.dark_mode;
+        self.palette = apply_theme(ctx, self.dark_mode);
+        self.settings.dark_mode = Some(self.dark_mode);
+        let _ = self.settings.save();
+    }
+
     fn recheck_toolchain(&mut self, ctx: &egui::Context) {
         self.toolchain_status = ToolchainResolver::discover().resolve();
         self.build_worker = self.toolchain_status.toolchain().cloned().map(|tc| {
@@ -364,6 +427,7 @@ impl EditorApp {
                 self.diagnostics.clear();
                 self.pending_jump = None;
                 self.highlighted_line = None;
+                self.cursor_line_col = (1, 1);
                 self.document = Some(DocumentSource::UserFile(path.clone()));
                 self.install_watcher(path, ctx);
                 self.trigger_current_build();
@@ -385,6 +449,7 @@ impl EditorApp {
         self.diagnostics.clear();
         self.pending_jump = None;
         self.highlighted_line = None;
+        self.cursor_line_col = (1, 1);
         self.document = Some(DocumentSource::ReadOnlyExample(example));
         self.trigger_current_build();
     }
@@ -435,12 +500,11 @@ impl EditorApp {
             Ok(path) => {
                 self.refresh_user_sketches();
                 self.open_file(path, ctx);
+                self.focused_pane = FocusedPane::Code;
+                self.request_code_focus = true;
             }
             Err(e) => {
-                self.io_error = Some(format!(
-                    "Failed to duplicate example '{}': {e}",
-                    example.id
-                ));
+                self.io_error = Some(format!("Failed to duplicate '{}': {e}", example.id));
             }
         }
     }
@@ -457,6 +521,8 @@ impl EditorApp {
             Ok(path) => {
                 self.refresh_user_sketches();
                 self.open_file(path, ctx);
+                self.focused_pane = FocusedPane::Code;
+                self.request_code_focus = true;
             }
             Err(e) => {
                 self.io_error = Some(format!(
@@ -527,7 +593,13 @@ impl EditorApp {
         }
     }
 
-    fn new_sketch_dialog(&mut self, ctx: &egui::Context) {
+    fn new_sketch_action(&mut self, ctx: &egui::Context) {
+        if let Some(minimal) = BUNDLED_TEMPLATES.first() {
+            if self.settings.my_sketches_dir.as_ref().is_some_and(|d| d.is_dir()) {
+                self.create_from_template(minimal, ctx);
+                return;
+            }
+        }
         let mut dialog = rfd::FileDialog::new()
             .add_filter("Rust sketch", &["rs"])
             .set_file_name("my_sketch.rs");
@@ -564,19 +636,17 @@ impl EditorApp {
                 worker.trigger_build(path.clone(), assets_dir);
             }
             DocumentSource::ReadOnlyExample(example) => {
-                let sketch_path = match materialize_example_source(
-                    &self.compiler_config.cache_root,
-                    example,
-                ) {
-                    Ok(p) => p,
-                    Err(e) => {
-                        self.io_error = Some(format!(
-                            "Failed to prepare bundled example '{}': {e}",
-                            example.id
-                        ));
-                        return;
-                    }
-                };
+                let sketch_path =
+                    match materialize_example_source(&self.compiler_config.cache_root, example) {
+                        Ok(p) => p,
+                        Err(e) => {
+                            self.io_error = Some(format!(
+                                "Failed to prepare bundled example '{}': {e}",
+                                example.id
+                            ));
+                            return;
+                        }
+                    };
                 let assets_dir = match &self.bundled_assets_dir {
                     Some(dir) => dir.clone(),
                     None => match materialize_bundled_assets(&self.compiler_config.cache_root) {
@@ -654,6 +724,56 @@ impl EditorApp {
             .expect("failed to spawn GIF export thread");
     }
 
+    fn jump_diagnostic(&mut self, forward: bool) {
+        if self.diagnostics.is_empty() {
+            return;
+        }
+        let len = self.diagnostics.len();
+        self.output_state.selected_idx = if forward {
+            (self.output_state.selected_idx + 1) % len
+        } else {
+            (self.output_state.selected_idx + len - 1) % len
+        };
+        if let Some(d) = self.diagnostics.get(self.output_state.selected_idx) {
+            self.pending_jump = Some((d.line_start, d.column_start));
+            self.highlighted_line = Some(d.line_start);
+            self.focused_pane = FocusedPane::Code;
+        }
+    }
+
+    fn toggle_play(&mut self, ctx: &egui::Context) {
+        if self.active_sketch.is_none() {
+            return;
+        }
+        let finished = self
+            .active_sketch
+            .as_ref()
+            .is_some_and(|s| s.runner.should_exit());
+        if !self.playing && (self.runtime_error.is_some() || finished) {
+            self.restart_sketch(ctx);
+            if self.runtime_error.is_none() && !self.paused_at_duration {
+                self.playing = true;
+            }
+        } else {
+            self.playing = !self.playing;
+            self.paused_at_duration = false;
+            if self.playing {
+                self.last_step_tick = Some(Instant::now());
+            } else {
+                self.last_step_tick = None;
+            }
+        }
+    }
+
+    fn toggle_loop(&mut self) {
+        self.loop_playback = !self.loop_playback;
+        if self.loop_playback && self.paused_at_duration {
+            self.paused_at_duration = false;
+            self.playing = true;
+            self.last_step_tick = Some(Instant::now());
+        }
+    }
+
     fn poll_gif_events(&mut self) {
         while let Ok(ev) = self.gif_rx.try_recv() {
             self.gif_exporting = false;
@@ -665,7 +785,7 @@ impl EditorApp {
                 }
                 GifExportEvent::Failed(err) => {
                     self.gif_export_error = Some(err);
-                    self.bottom_panel_open = true;
+                    self.output_state.open = true;
                 }
             }
         }
@@ -678,7 +798,6 @@ impl EditorApp {
             }
             let normalized = ev.contents.replace("\r\n", "\n");
             if normalized == self.last_disk_contents {
-                // Self-write or no-op modification; ignore.
                 continue;
             }
 
@@ -688,8 +807,6 @@ impl EditorApp {
                 self.pending_external_contents = None;
                 self.trigger_current_build();
             } else {
-                // Preserve unsaved editor edits, offer one-click reload, and
-                // still compile the saved disk file so external-editor flows stay live.
                 self.pending_external_contents = Some(normalized);
                 self.trigger_current_build();
             }
@@ -700,9 +817,7 @@ impl EditorApp {
         while let Ok(ev) = self.build_rx.try_recv() {
             match ev {
                 BuildEvent::Started { .. } => {
-                    self.build_state = BuildUiState::Building {
-                        started_at: Instant::now(),
-                    };
+                    self.build_state = BuildUiState::Building;
                 }
                 BuildEvent::Succeeded {
                     request_id,
@@ -719,6 +834,7 @@ impl EditorApp {
                     self.latest_applied_build_id = request_id;
                     self.compiler_output = output;
                     self.diagnostics = diagnostics;
+                    self.highlighted_line = None;
                     self.build_state = BuildUiState::Ready { duration };
 
                     match ActiveSketch::from_wasm(wasm_bytes, assets_dir) {
@@ -751,11 +867,9 @@ impl EditorApp {
                             }
                         }
                         Err(err) => {
-                            // Keep previous good sketch intact if instantiation/setup fails,
-                            // and surface the runtime error in the console.
                             self.runtime_error = Some(err.to_string());
-                            self.bottom_panel_open = true;
-                            self.output_tab = OutputTab::RawOutput;
+                            self.output_state.open = true;
+                            self.output_state.tab = OutputTab::RawOutput;
                         }
                     }
                 }
@@ -772,9 +886,10 @@ impl EditorApp {
                     }
                     self.compiler_output = output;
                     self.diagnostics = diagnostics;
+                    self.output_state.selected_idx = 0;
                     self.build_state = BuildUiState::Failed { summary, duration };
-                    self.bottom_panel_open = true;
-                    self.output_tab = if self.diagnostics.is_empty() {
+                    self.output_state.open = true;
+                    self.output_state.tab = if self.diagnostics.is_empty() {
                         OutputTab::RawOutput
                     } else {
                         OutputTab::Problems
@@ -794,8 +909,10 @@ impl EditorApp {
         }
     }
 
-    fn tick_playback(&mut self, ctx: &egui::Context) {
-        if !self.playing || self.runtime_error.is_some() {
+    /// Drives the live preview strictly at the sketch's own FPS, and never
+    /// schedules repaints when paused, unfocused, minimized, or idle.
+    fn tick_playback(&mut self, ctx: &egui::Context, window_active: bool) {
+        if !self.playing || !window_active || self.runtime_error.is_some() {
             self.last_step_tick = None;
             return;
         }
@@ -817,20 +934,17 @@ impl EditorApp {
 
         let mut new_logs: Vec<String> = Vec::new();
         if self.accumulator >= frame_interval {
-            // Advance one frame per UI tick so a heavy sketch cannot starve input.
             self.accumulator = self.accumulator.saturating_sub(frame_interval);
             if self.accumulator > frame_interval {
                 self.accumulator = Duration::ZERO;
             }
 
             if sketch.runner.should_exit() {
-                // Previous frame was the final frame and has now been displayed
-                // for one full frame interval.
                 if self.loop_playback {
                     if let Err(err) = sketch.restart() {
                         self.runtime_error = Some(err.to_string());
                         self.playing = false;
-                        self.bottom_panel_open = true;
+                        self.output_state.open = true;
                     } else {
                         sketch.sync_texture(ctx);
                         new_logs = sketch.runner.take_logs();
@@ -843,7 +957,7 @@ impl EditorApp {
             } else if let Err(err) = sketch.runner.step() {
                 self.runtime_error = Some(err.to_string());
                 self.playing = false;
-                self.bottom_panel_open = true;
+                self.output_state.open = true;
             } else {
                 sketch.sync_texture(ctx);
                 new_logs = sketch.runner.take_logs();
@@ -863,7 +977,7 @@ impl EditorApp {
             self.sketch_logs.push_back(line);
         }
 
-        if self.playing {
+        if self.playing && window_active {
             let remaining = frame_interval.saturating_sub(self.accumulator);
             ctx.request_repaint_after(remaining.max(Duration::from_millis(1)));
         }
@@ -894,7 +1008,7 @@ impl EditorApp {
             Err(err) => {
                 self.runtime_error = Some(err.to_string());
                 self.playing = false;
-                self.bottom_panel_open = true;
+                self.output_state.open = true;
             }
         }
     }
@@ -924,7 +1038,7 @@ impl EditorApp {
             Err(err) => {
                 self.runtime_error = Some(err.to_string());
                 self.playing = false;
-                self.bottom_panel_open = true;
+                self.output_state.open = true;
             }
         }
     }
@@ -952,169 +1066,296 @@ impl EditorApp {
         }
     }
 
-    fn current_highlighted_line(&mut self, ctx: &egui::Context) -> Option<usize> {
-        let (line, started) = self.highlighted_line?;
-        if started.elapsed() >= JUMP_HIGHLIGHT_DURATION {
-            self.highlighted_line = None;
-            None
-        } else {
-            ctx.request_repaint_after(Duration::from_millis(120));
-            Some(line)
+    fn handle_global_shortcuts(&mut self, ctx: &egui::Context) {
+        if (self.help_open || self.gif_preview_open)
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            if self.help_open {
+                self.help_open = false;
+            } else {
+                self.gif_preview_open = false;
+            }
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1))
+            || ctx.input_mut(|i| i.consume_shortcut(&HELP_SHORTCUT))
+        {
+            self.help_open = !self.help_open;
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&SAVE_SHORTCUT)) {
+            self.save_current_file(ctx);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&OPEN_SHORTCUT)) {
+            self.open_file_dialog(ctx);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&NEW_SHORTCUT)) {
+            self.new_sketch_action(ctx);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&EXPLORER_SHORTCUT)) {
+            self.sidebar_open = !self.sidebar_open;
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&OUTPUT_SHORTCUT)) {
+            self.output_state.open = !self.output_state.open;
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&EXPORT_SHORTCUT)) {
+            self.trigger_gif_export(ctx);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&PLAY_SHORTCUT))
+            || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F5))
+        {
+            self.toggle_play(ctx);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&RESTART_SHORTCUT)) {
+            self.restart_sketch(ctx);
+        }
+        if !self.playing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F6)) {
+            self.step_once(ctx);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&LOOP_SHORTCUT)) {
+            self.toggle_loop();
+        }
+        if self.active_example().is_some() && ctx.input_mut(|i| i.consume_shortcut(&DUP_SHORTCUT)) {
+            if let Some(ex) = self.active_example() {
+                self.duplicate_example_to_my_sketches(ex, ctx);
+            }
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&THEME_SHORTCUT)) {
+            self.invert_theme(ctx);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&SYNTAX_SHORTCUT)) {
+            self.syntax_enabled = !self.syntax_enabled;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::F8)) {
+            self.jump_diagnostic(false);
+        } else if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F8)) {
+            self.jump_diagnostic(true);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&FOCUS_1_SHORTCUT)) {
+            self.sidebar_open = true;
+            self.focused_pane = FocusedPane::Explorer;
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&FOCUS_2_SHORTCUT)) {
+            self.focused_pane = FocusedPane::Code;
+            self.request_code_focus = true;
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&FOCUS_3_SHORTCUT)) {
+            self.focused_pane = FocusedPane::Render;
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&FOCUS_4_SHORTCUT)) {
+            self.output_state.open = true;
+            self.focused_pane = FocusedPane::Output;
         }
     }
 
     fn render_top_bar(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        egui::Panel::top("top_toolbar").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                if ui
-                    .selectable_label(self.sidebar_open, "Sidebar")
-                    .on_hover_text("Toggle Sketches / Templates / Examples sidebar")
-                    .clicked()
-                {
-                    self.sidebar_open = !self.sidebar_open;
-                }
+        let p = self.palette;
 
-                ui.separator();
+        let bar_frame = egui::Frame::NONE
+            .fill(p.bg)
+            .inner_margin(Margin::symmetric(6, 3));
 
-                if ui.button("Open...").clicked() {
-                    self.open_file_dialog(&ctx);
-                }
-                if ui.button("New...").clicked() {
-                    self.new_sketch_dialog(&ctx);
-                }
-                let save_label = if self.dirty { "Save *" } else { "Save" };
-                if ui
-                    .add_enabled(!self.is_read_only(), egui::Button::new(save_label))
-                    .clicked()
-                {
-                    self.save_current_file(&ctx);
-                }
-
-                ui.separator();
-
-                match &self.document {
-                    Some(DocumentSource::UserFile(path)) => {
-                        let name = path
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| "Untitled".to_string());
-                        let label = if self.dirty {
-                            format!("{name} *")
-                        } else {
-                            name
-                        };
-                        ui.label(RichText::new(label).strong())
-                            .on_hover_text(path.display().to_string());
-                    }
-                    Some(DocumentSource::ReadOnlyExample(ex)) => {
-                        ui.label(RichText::new(format!("{}.rs", ex.id)).strong());
-                        ui.colored_label(
-                            Color32::from_rgb(130, 175, 225),
-                            RichText::new("Read-only example").small(),
-                        );
-                    }
-                    None => {
-                        ui.label(RichText::new("Untitled").strong());
-                    }
-                }
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let toggle_text = if self.bottom_panel_open {
-                        "Hide Output"
+        egui::Panel::top("top_toolbar")
+            .frame(bar_frame)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let exp_lbl = if self.sidebar_open {
+                        "[EXPLORER*]"
                     } else {
-                        "Show Output"
+                        "[EXPLORER]"
                     };
-                    if ui.button(toggle_text).clicked() {
-                        self.bottom_panel_open = !self.bottom_panel_open;
+                    if ui.add(egui::Button::new(exp_lbl).frame(false)).clicked() {
+                        self.sidebar_open = !self.sidebar_open;
+                    }
+                    if ui.add(egui::Button::new("[OPEN]").frame(false)).clicked() {
+                        self.open_file_dialog(&ctx);
+                    }
+                    if ui.add(egui::Button::new("[NEW]").frame(false)).clicked() {
+                        self.new_sketch_action(&ctx);
+                    }
+                    let save_lbl = if self.dirty { "[SAVE*]" } else { "[SAVE]" };
+                    if ui
+                        .add_enabled(!self.is_read_only(), egui::Button::new(save_lbl).frame(false))
+                        .clicked()
+                    {
+                        self.save_current_file(&ctx);
+                    }
+                    if let Some(ex) = self.active_example() {
+                        if ui.add(egui::Button::new("[DUP]").frame(false)).clicked() {
+                            self.duplicate_example_to_my_sketches(ex, &ctx);
+                        }
                     }
 
-                    ui.separator();
-                    self.render_status_badge(ui);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let help_lbl = if self.help_open {
+                            "[HELP*]"
+                        } else {
+                            "[HELP:F1]"
+                        };
+                        if ui.add(egui::Button::new(help_lbl).frame(false)).clicked() {
+                            self.help_open = !self.help_open;
+                        }
+                        let theme_lbl = if self.dark_mode {
+                            "[THEME:DARK]"
+                        } else {
+                            "[THEME:LIGHT]"
+                        };
+                        if ui.add(egui::Button::new(theme_lbl).frame(false)).clicked() {
+                            self.invert_theme(&ctx);
+                        }
+                        let out_lbl = if self.output_state.open {
+                            "[OUTPUT*]"
+                        } else {
+                            "[OUTPUT]"
+                        };
+                        if ui.add(egui::Button::new(out_lbl).frame(false)).clicked() {
+                            self.output_state.open = !self.output_state.open;
+                        }
+                    });
                 });
+                let r = ui.max_rect();
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(r.left() - 6.0, r.bottom() + 3.0),
+                        egui::pos2(r.right() + 6.0, r.bottom() + 3.0),
+                    ],
+                    p.rule(),
+                );
             });
-        });
 
         if let Some(help) = self.toolchain_status.help_message() {
-            egui::Panel::top("toolchain_banner").show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(
-                        Color32::from_rgb(235, 110, 90),
-                        RichText::new(format!(
-                            "Toolchain issue: {}",
-                            self.toolchain_status.summary()
-                        ))
-                        .strong(),
-                    );
-                    if ui.button("Re-check toolchain").clicked() {
-                        self.recheck_toolchain(&ctx);
-                    }
+            egui::Panel::top("toolchain_banner")
+                .frame(egui::Frame::NONE.fill(p.surface).inner_margin(Margin::symmetric(8, 4)))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "[TOOLCHAIN] {}",
+                                self.toolchain_status.summary()
+                            ))
+                            .color(p.fg),
+                        );
+                        if ui.button("[RECHECK]").clicked() {
+                            self.recheck_toolchain(&ctx);
+                        }
+                    });
+                    ui.label(RichText::new(help).color(p.muted).small());
+                    thin_hrule(ui, p);
                 });
-                ui.label(RichText::new(help).monospace().small());
-            });
         }
 
         if let Some(err) = self.io_error.clone() {
-            egui::Panel::top("io_error_banner").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.colored_label(Color32::from_rgb(235, 110, 90), err);
-                    if ui.small_button("Dismiss").clicked() {
-                        self.io_error = None;
-                    }
+            egui::Panel::top("io_error_banner")
+                .frame(egui::Frame::NONE.fill(p.surface).inner_margin(Margin::symmetric(8, 3)))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("[IO] {err}")).color(p.fg));
+                        if ui.button("[DISMISS]").clicked() {
+                            self.io_error = None;
+                        }
+                    });
+                    thin_hrule(ui, p);
                 });
-            });
         }
     }
 
-    fn render_status_badge(&self, ui: &mut egui::Ui) {
-        if self.toolchain_status.toolchain().is_none() {
-            ui.colored_label(Color32::from_rgb(235, 110, 90), "Toolchain missing");
-            return;
-        }
-        if self.runtime_error.is_some() {
-            ui.colored_label(Color32::from_rgb(235, 110, 90), "Runtime error");
-            return;
-        }
-        match &self.build_state {
-            BuildUiState::Idle => {
-                ui.label("Idle");
-            }
-            BuildUiState::Building { started_at } => {
-                let secs = started_at.elapsed().as_secs_f32();
-                ui.spinner();
-                ui.colored_label(
-                    Color32::from_rgb(240, 190, 75),
-                    format!("Building... ({secs:.1}s)"),
-                );
-            }
-            BuildUiState::Ready { duration } => {
-                let warn_count = self
-                    .diagnostics
-                    .iter()
-                    .filter(|d| d.severity == DiagnosticSeverity::Warning)
-                    .count();
-                if warn_count > 0 {
-                    ui.colored_label(
-                        Color32::from_rgb(240, 190, 70),
-                        format!("Ready ({:.2}s, {warn_count} warn)", duration.as_secs_f32()),
-                    );
-                } else {
-                    ui.colored_label(
-                        Color32::from_rgb(100, 210, 130),
-                        format!("Ready ({:.2}s)", duration.as_secs_f32()),
-                    );
-                }
-            }
-            BuildUiState::Failed { duration, .. } => {
-                ui.colored_label(
-                    Color32::from_rgb(235, 110, 90),
-                    format!(
-                        "Build failed ({:.2}s) — previous sketch running",
-                        duration.as_secs_f32()
-                    ),
-                );
-            }
-        }
+    fn render_status_line(&mut self, ui: &mut egui::Ui, window_active: bool) {
+        let p = self.palette;
+        let frame = egui::Frame::NONE
+            .fill(p.fg)
+            .inner_margin(Margin::symmetric(8, 2));
+
+        egui::Panel::bottom("vim_status_line")
+            .frame(frame)
+            .show(ui, |ui| {
+                ui.visuals_mut().override_text_color = Some(p.bg);
+                ui.horizontal(|ui| {
+                    let doc_label = match &self.document {
+                        Some(DocumentSource::UserFile(path)) => {
+                            let name = path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| "untitled.rs".to_string());
+                            if self.dirty {
+                                format!("{name} [+]")
+                            } else {
+                                name
+                            }
+                        }
+                        Some(DocumentSource::ReadOnlyExample(ex)) => {
+                            format!("{}.rs [RO]", ex.id)
+                        }
+                        None => "untitled.rs".to_string(),
+                    };
+
+                    let build_text = if self.toolchain_status.toolchain().is_none() {
+                        "NO TOOLCHAIN".to_string()
+                    } else if self.runtime_error.is_some() {
+                        "RUNTIME ERR".to_string()
+                    } else if self.gif_exporting {
+                        "EXPORTING GIF...".to_string()
+                    } else {
+                        match &self.build_state {
+                            BuildUiState::Idle => "IDLE".to_string(),
+                            BuildUiState::Building => "BUILDING...".to_string(),
+                            BuildUiState::Ready { duration } => {
+                                format!("READY {:.2}s", duration.as_secs_f32())
+                            }
+                            BuildUiState::Failed { duration, .. } => {
+                                if self.active_sketch.is_some() {
+                                    format!("ERR {:.2}s (PREV RUNNING)", duration.as_secs_f32())
+                                } else {
+                                    format!("ERR {:.2}s", duration.as_secs_f32())
+                                }
+                            }
+                        }
+                    };
+
+                    let playback_text = if let Some(sketch) = &self.active_sketch {
+                        let fc = sketch.runner.frame_count();
+                        let tfps = sketch.runner.target_fps();
+                        let frame_part = match sketch.runner.duration() {
+                            Some(dur) => format!("F:{fc}/{dur}"),
+                            None => format!("F:{fc}"),
+                        };
+                        let state_tag = if !self.playing {
+                            "PAUSED"
+                        } else if !window_active {
+                            "IDLE"
+                        } else {
+                            "PLAY"
+                        };
+                        let fps_part = if self.playing && window_active {
+                            format!("{:.1}/{tfps}fps", self.measured_fps())
+                        } else {
+                            format!("0.0/{tfps}fps")
+                        };
+                        format!(
+                            "{state_tag} {frame_part} {fps_part} {}x{}@{:.1}x",
+                            sketch.canvas_width,
+                            sketch.canvas_height,
+                            sketch.runner.zoom()
+                        )
+                    } else {
+                        "NO SKETCH".to_string()
+                    };
+
+                    let loop_text = if self.loop_playback {
+                        "LOOP:ON"
+                    } else {
+                        "LOOP:OFF"
+                    };
+
+                    let left = format!("HIPPARCHIA | {doc_label} | {build_text}");
+                    ui.label(RichText::new(left).color(p.bg));
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (ln, col) = self.cursor_line_col;
+                        let right = format!("{playback_text} | {loop_text} | Ln {ln}, Col {col} | F1:HELP");
+                        ui.label(RichText::new(right).color(p.bg));
+                    });
+                });
+            });
     }
 
     fn render_sidebar(&mut self, ui: &mut egui::Ui) {
@@ -1128,16 +1369,22 @@ impl EditorApp {
             None => ActiveSidebarItem::None,
         };
         let my_dir = self.settings.my_sketches_dir.as_deref();
-        let action = show_sidebar(
+        let focused = self.focused_pane == FocusedPane::Explorer;
+        let action = show_explorer(
             ui,
-            &mut self.sidebar_filter,
+            &mut self.explorer_state,
             my_dir,
             &self.user_sketches,
             active,
+            focused,
+            self.palette,
         );
 
         if let Some(action) = action {
             match action {
+                SidebarAction::FocusExplorer => {
+                    self.focused_pane = FocusedPane::Explorer;
+                }
                 SidebarAction::PickMySketchesFolder => {
                     self.pick_my_sketches_folder();
                 }
@@ -1161,210 +1408,54 @@ impl EditorApp {
     }
 
     fn render_bottom_panel(&mut self, ui: &mut egui::Ui) {
-        if !self.bottom_panel_open {
-            return;
-        }
+        let build_status_text = match &self.build_state {
+            BuildUiState::Building => "Compiling sketch to wasm32-unknown-unknown...",
+            BuildUiState::Ready { .. } => "No errors or warnings.",
+            BuildUiState::Failed { summary, .. } => summary.as_str(),
+            BuildUiState::Idle => "Save the sketch (Ctrl/Cmd+S) to compile.",
+        };
+        let toolchain_summary = self.toolchain_status.summary();
+        let focused = self.focused_pane == FocusedPane::Output;
 
-        let error_count = self
-            .diagnostics
-            .iter()
-            .filter(|d| d.severity == DiagnosticSeverity::Error)
-            .count();
-        let warning_count = self
-            .diagnostics
-            .iter()
-            .filter(|d| d.severity == DiagnosticSeverity::Warning)
-            .count();
+        let action = show_output_pane(
+            ui,
+            &mut self.output_state,
+            &self.diagnostics,
+            &self.compiler_output,
+            self.runtime_error.as_deref(),
+            self.gif_export_error.as_deref(),
+            &self.sketch_logs,
+            &toolchain_summary,
+            build_status_text,
+            focused,
+            self.palette,
+        );
 
-        egui::Panel::bottom("compiler_output_panel")
-            .resizable(true)
-            .default_size(180.0)
-            .min_size(90.0)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let problems_label = if error_count > 0 || warning_count > 0 {
-                        format!("Problems ({})", self.diagnostics.len())
-                    } else {
-                        "Problems".to_string()
-                    };
-                    if ui
-                        .selectable_label(self.output_tab == OutputTab::Problems, problems_label)
-                        .clicked()
-                    {
-                        self.output_tab = OutputTab::Problems;
-                    }
-                    if ui
-                        .selectable_label(self.output_tab == OutputTab::RawOutput, "Raw Output")
-                        .clicked()
-                    {
-                        self.output_tab = OutputTab::RawOutput;
-                    }
-
-                    ui.separator();
-                    ui.label(
-                        RichText::new(self.toolchain_status.summary())
-                            .small()
-                            .weak(),
-                    );
-                    if let BuildUiState::Failed { summary, .. } = &self.build_state {
-                        ui.separator();
-                        ui.colored_label(Color32::from_rgb(235, 110, 90), summary);
-                    }
-                });
-                ui.separator();
-
-                match self.output_tab {
-                    OutputTab::Problems => self.render_problems_list(ui),
-                    OutputTab::RawOutput => self.render_raw_output(ui),
+        if let Some(action) = action {
+            match action {
+                OutputAction::FocusOutput => {
+                    self.focused_pane = FocusedPane::Output;
                 }
-            });
-    }
-
-    fn render_problems_list(&mut self, ui: &mut egui::Ui) {
-        ScrollArea::vertical()
-            .id_salt("hipparchia_problems_scroll")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                if let Some(err) = &self.runtime_error {
-                    ui.colored_label(
-                        Color32::from_rgb(235, 110, 90),
-                        RichText::new(format!("Runtime error: {err}")).monospace(),
-                    );
-                    ui.add_space(4.0);
-                }
-                if let Some(err) = &self.gif_export_error {
-                    ui.colored_label(
-                        Color32::from_rgb(235, 110, 90),
-                        RichText::new(format!("GIF export error: {err}")).monospace(),
-                    );
-                    ui.add_space(4.0);
-                }
-
-                if self.diagnostics.is_empty() {
-                    let msg = match &self.build_state {
-                        BuildUiState::Building { .. } => {
-                            "Compiling sketch to wasm32-unknown-unknown..."
-                        }
-                        BuildUiState::Ready { .. } => "No errors or warnings.",
-                        BuildUiState::Failed { .. } => {
-                            "Build failed with no line-mapped diagnostics. Check Raw Output."
-                        }
-                        BuildUiState::Idle => "Save the sketch (Cmd/Ctrl+S) to compile.",
-                    };
-                    ui.label(RichText::new(msg).weak());
-                    return;
-                }
-
-                let mut jump_to: Option<(usize, usize)> = None;
-                for (idx, diag) in self.diagnostics.iter().enumerate() {
-                    let sev_color = severity_color(diag.severity);
-                    let loc = format!("Line {}:{}", diag.line_start, diag.column_start);
-                    let detail = match &diag.label {
-                        Some(lbl) if !lbl.is_empty() && lbl != &diag.message => {
-                            format!("{} — {}", diag.display_headline(), lbl)
-                        }
-                        _ => diag.display_headline(),
-                    };
-
-                    ui.push_id(idx, |ui| {
-                        let resp = ui.horizontal(|ui| {
-                            ui.colored_label(
-                                sev_color,
-                                RichText::new(format!("[{}]", diag.severity.label().to_uppercase()))
-                                    .monospace()
-                                    .strong()
-                                    .small(),
-                            );
-                            let btn = ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new(format!("{loc}  {detail}")).monospace(),
-                                    )
-                                    .frame(false),
-                                )
-                                .on_hover_text("Click to jump to this line in the code editor");
-                            btn
-                        });
-                        if resp.inner.clicked() {
-                            jump_to = Some((diag.line_start, diag.column_start));
-                        }
-                    });
-                }
-
-                if let Some((line, col)) = jump_to {
+                OutputAction::JumpTo(line, col) => {
                     self.pending_jump = Some((line, col));
-                    self.highlighted_line = Some((line, Instant::now()));
+                    self.highlighted_line = Some(line);
+                    self.focused_pane = FocusedPane::Code;
                 }
-            });
-    }
-
-    fn render_raw_output(&mut self, ui: &mut egui::Ui) {
-        ScrollArea::both()
-            .id_salt("hipparchia_raw_output_scroll")
-            .auto_shrink([false, false])
-            .stick_to_bottom(true)
-            .show(ui, |ui| {
-                if let Some(err) = &self.runtime_error {
-                    ui.colored_label(
-                        Color32::from_rgb(235, 110, 90),
-                        RichText::new(format!("Runtime error:\n{err}")).monospace(),
-                    );
-                    ui.add_space(6.0);
-                }
-
-                if let Some(err) = &self.gif_export_error {
-                    ui.colored_label(
-                        Color32::from_rgb(235, 110, 90),
-                        RichText::new(format!("GIF export error:\n{err}")).monospace(),
-                    );
-                    ui.add_space(6.0);
-                }
-
-                if !self.sketch_logs.is_empty() {
-                    ui.label(RichText::new("Sketch println output:").strong().small());
-                    let logs = self.sketch_logs.iter().cloned().collect::<Vec<_>>().join("\n");
-                    let mut logs_view = logs.as_str();
-                    ui.add(
-                        TextEdit::multiline(&mut logs_view)
-                            .font(FontId::monospace(12.0))
-                            .desired_width(f32::INFINITY)
-                            .frame(egui::Frame::NONE),
-                    );
-                    ui.separator();
-                }
-
-                let text = if self.compiler_output.is_empty() {
-                    match &self.build_state {
-                        BuildUiState::Building { .. } => {
-                            "Compiling sketch to wasm32-unknown-unknown..."
-                        }
-                        BuildUiState::Ready { .. } => "Build succeeded with no warnings.",
-                        _ => "Save the sketch (Cmd/Ctrl+S) to compile.",
-                    }
-                } else {
-                    self.compiler_output.as_str()
-                };
-
-                let mut read_only = text;
-                ui.add(
-                    TextEdit::multiline(&mut read_only)
-                        .font(FontId::monospace(12.0))
-                        .desired_width(f32::INFINITY)
-                        .frame(egui::Frame::NONE),
-                );
-            });
+            }
+        }
     }
 
     fn render_code_pane(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        let p = self.palette;
         let viewport_width = ctx.content_rect().width();
-        let sidebar_reserve = if self.sidebar_open { 235.0 } else { 0.0 };
+        let sidebar_reserve = if self.sidebar_open { 255.0 } else { 0.0 };
         let remaining = (viewport_width - sidebar_reserve).max(480.0);
         let default_width = remaining * 0.52;
 
         let read_only = self.is_read_only();
         let active_example = self.active_example();
-        let highlighted_line = self.current_highlighted_line(&ctx);
+        let focused = self.focused_pane == FocusedPane::Code;
 
         let error_count = self
             .diagnostics
@@ -1377,84 +1468,118 @@ impl EditorApp {
             .filter(|d| d.severity == DiagnosticSeverity::Warning)
             .count();
 
+        let title = match &self.document {
+            Some(DocumentSource::UserFile(path)) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "untitled.rs".to_string());
+                format!("[2: CODE -- {name}]")
+            }
+            Some(DocumentSource::ReadOnlyExample(ex)) => {
+                format!("[2: CODE -- {}.rs (RO)]", ex.id)
+            }
+            None => "[2: CODE]".to_string(),
+        };
+
         let mut duplicate_clicked = false;
+        let panel_frame = egui::Frame::NONE.fill(p.bg).inner_margin(Margin::ZERO);
 
         egui::Panel::left("code_editor_panel")
             .resizable(true)
             .default_size(default_width)
             .min_size(260.0)
+            .frame(panel_frame)
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Sketch Code").strong());
+                // Crisp 1px right vertical rule separating Code from Render
+                let rect = ui.max_rect();
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(rect.right() - 0.5, rect.top()),
+                        egui::pos2(rect.right() - 0.5, rect.bottom()),
+                    ],
+                    p.rule(),
+                );
 
-                    if error_count > 0 {
-                        ui.colored_label(
-                            severity_color(DiagnosticSeverity::Error),
-                            RichText::new(format!("{error_count} err")).small().strong(),
-                        );
+                let hdr_resp = pane_header(ui, p, &title, focused, |ui, fg| {
+                    if read_only {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("[DUPLICATE: Ctrl+D]").color(fg).small(),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            duplicate_clicked = true;
+                        }
+                    } else {
+                        let save_hint = if cfg!(target_os = "macos") {
+                            "Cmd+S"
+                        } else {
+                            "Ctrl+S"
+                        };
+                        ui.label(RichText::new(save_hint).color(fg).small());
                     }
                     if warning_count > 0 {
-                        ui.colored_label(
-                            severity_color(DiagnosticSeverity::Warning),
-                            RichText::new(format!("{warning_count} warn")).small().strong(),
-                        );
+                        ui.label(RichText::new(format!("W:{warning_count}")).color(fg).small());
                     }
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if read_only {
-                            if ui
-                                .small_button("Duplicate to My Sketches")
-                                .on_hover_text("Copy this read-only example and its assets into My Sketches to edit")
-                                .clicked()
-                            {
-                                duplicate_clicked = true;
-                            }
-                        } else {
-                            let shortcut_hint = if cfg!(target_os = "macos") {
-                                "Cmd+S to save & reload"
-                            } else {
-                                "Ctrl+S to save & reload"
-                            };
-                            ui.label(RichText::new(shortcut_hint).small().weak());
-                        }
-                    });
+                    if error_count > 0 {
+                        ui.label(RichText::new(format!("E:{error_count}")).color(fg).small());
+                    }
                 });
-
-                if let Some(external) = self.pending_external_contents.clone() {
-                    ui.separator();
-                    ui.horizontal_wrapped(|ui| {
-                        ui.colored_label(
-                            Color32::from_rgb(240, 190, 75),
-                            "File changed on disk while you have unsaved edits.",
-                        );
-                        if ui.small_button("Reload from disk").clicked() {
-                            self.code = external.clone();
-                            self.last_disk_contents = external;
-                            self.dirty = false;
-                            self.pending_external_contents = None;
-                        }
-                        if ui.small_button("Keep mine").clicked() {
-                            self.pending_external_contents = None;
-                        }
-                    });
+                if hdr_resp.clicked() {
+                    self.focused_pane = FocusedPane::Code;
+                    self.request_code_focus = true;
                 }
 
-                ui.separator();
+                if let Some(external) = self.pending_external_contents.clone() {
+                    egui::Frame::NONE
+                        .fill(p.surface)
+                        .inner_margin(Margin::symmetric(6, 3))
+                        .show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("File changed on disk while buffer has unsaved edits.");
+                                if ui.button("[RELOAD]").clicked() {
+                                    self.code = external.clone();
+                                    self.last_disk_contents = external;
+                                    self.dirty = false;
+                                    self.pending_external_contents = None;
+                                }
+                                if ui.button("[KEEP]").clicked() {
+                                    self.pending_external_contents = None;
+                                }
+                            });
+                        });
+                    thin_hrule(ui, p);
+                }
 
+                let req_focus = std::mem::take(&mut self.request_code_focus);
                 let editor_result = show_code_editor(
                     ui,
                     &mut self.code,
                     read_only,
+                    self.syntax_enabled,
                     &self.diagnostics,
                     &mut self.highlighter,
+                    p,
                     self.pending_jump,
-                    highlighted_line,
+                    self.highlighted_line,
+                    req_focus,
                 );
+                if editor_result.has_focus {
+                    self.focused_pane = FocusedPane::Code;
+                }
                 if editor_result.changed {
                     self.dirty = self.code != self.last_disk_contents;
+                    self.highlighted_line = None;
                 }
                 if editor_result.jump_applied {
                     self.pending_jump = None;
+                }
+                if let Some(lc) = editor_result.cursor_line_col {
+                    self.cursor_line_col = lc;
                 }
             });
 
@@ -1467,239 +1592,208 @@ impl EditorApp {
 
     fn render_preview_pane(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        egui::CentralPanel::default().show(ui, |ui| {
-            // Row 1: Playback transport, Loop toggle, and Export GIF controls
-            let mut export_clicked = false;
-            ui.horizontal_wrapped(|ui| {
-                let has_sketch = self.active_sketch.is_some();
+        let p = self.palette;
+        let focused = self.focused_pane == FocusedPane::Render;
+        let central_frame = egui::Frame::NONE.fill(p.bg).inner_margin(Margin::ZERO);
 
-                let play_label = if self.playing { "Pause" } else { "Play" };
-                if ui
-                    .add_enabled(has_sketch, egui::Button::new(play_label))
-                    .clicked()
-                {
-                    let finished = self
-                        .active_sketch
-                        .as_ref()
-                        .is_some_and(|s| s.runner.should_exit());
-                    if !self.playing && (self.runtime_error.is_some() || finished) {
-                        self.restart_sketch(&ctx);
-                        if self.runtime_error.is_none() && !self.paused_at_duration {
-                            self.playing = true;
-                        }
-                    } else {
-                        self.playing = !self.playing;
-                        self.paused_at_duration = false;
-                        if self.playing {
-                            self.last_step_tick = Some(Instant::now());
-                        }
-                    }
-                }
-
-                if ui
-                    .add_enabled(has_sketch, egui::Button::new("Restart"))
-                    .clicked()
-                {
-                    self.restart_sketch(&ctx);
-                }
-
-                if ui
-                    .add_enabled(has_sketch && !self.playing, egui::Button::new("Step"))
-                    .clicked()
-                {
-                    self.step_once(&ctx);
-                }
-
-                let prev_loop = self.loop_playback;
-                ui.checkbox(&mut self.loop_playback, "Loop")
-                    .on_hover_text(
-                        "When on, restarts seamlessly from setup & frame 1 when the sketch ends. Does not affect GIF export.",
-                    );
-                if self.loop_playback && !prev_loop && self.paused_at_duration {
-                    self.paused_at_duration = false;
-                    self.playing = true;
-                    self.last_step_tick = Some(Instant::now());
-                }
-
-                ui.separator();
-
-                // GIF export button + sketch/fallback settings
-                if self.gif_exporting {
-                    ui.spinner();
-                    ui.label("Exporting GIF...");
-                } else {
-                    if ui
-                        .add_enabled(has_sketch, egui::Button::new("Export GIF"))
-                        .on_hover_text(
-                            "Export animated GIF from frame 1 using save_gif settings (or FPS/Frames below)",
-                        )
-                        .clicked()
-                    {
-                        export_clicked = true;
-                    }
-
+        egui::CentralPanel::default()
+            .frame(central_frame)
+            .show(ui, |ui| {
+                let hdr_resp = pane_header(ui, p, "[3: RENDER]", focused, |ui, fg| {
                     if let Some(sketch) = &self.active_sketch {
-                        if let Some(cfg) = sketch.runner.gif_config() {
-                            let effective_frames = match sketch.runner.duration() {
-                                Some(d) if d < cfg.frames => d,
-                                _ => cfg.frames,
-                            };
-                            ui.label(
-                                RichText::new(format!("{}fps · {}f", cfg.fps, effective_frames))
-                                    .monospace()
-                                    .small()
-                                    .weak(),
-                            )
-                            .on_hover_text(format!(
-                                "Using sketch save_gif({} fps, {} frames)",
-                                cfg.fps, cfg.frames
-                            ));
-                        } else {
-                            ui.label(RichText::new("FPS").small().weak());
-                            ui.add(
-                                DragValue::new(&mut self.export_fps)
-                                    .range(1..=60)
-                                    .speed(0.5),
-                            );
-                            ui.label(RichText::new("Frames").small().weak());
-                            ui.add(
-                                DragValue::new(&mut self.export_frames)
-                                    .range(1..=1000)
-                                    .speed(1.0),
-                            );
-                        }
-                    }
-                }
-
-                if let Some(preview) = &self.gif_preview {
-                    let under = is_within_budget(preview.file_size);
-                    let color = if under {
-                        Color32::from_rgb(80, 200, 120)
-                    } else {
-                        Color32::from_rgb(235, 85, 80)
-                    };
-                    let pill = format!("GIF: {} / 128 KB", format_kb(preview.file_size));
-                    if ui
-                        .button(RichText::new(pill).color(color).small().monospace())
-                        .on_hover_text("Click to open GIF export preview")
-                        .clicked()
-                    {
-                        self.gif_preview_open = true;
-                    }
-                }
-            });
-
-            if export_clicked {
-                self.trigger_gif_export(&ctx);
-            }
-
-            // Row 2: Live status HUD
-            ui.horizontal(|ui| {
-                if let Some(sketch) = &self.active_sketch {
-                    let frame_count = sketch.runner.frame_count();
-                    let target_fps = sketch.runner.target_fps();
-                    let zoom = sketch.runner.zoom();
-                    let actual_fps = if self.playing {
-                        self.measured_fps()
-                    } else {
-                        0.0
-                    };
-
-                    let frame_text = match sketch.runner.duration() {
-                        Some(dur) => format!("Frame: {frame_count} / {dur}"),
-                        None => format!("Frame: {frame_count}"),
-                    };
-                    ui.label(RichText::new(frame_text).monospace().small());
-                    ui.separator();
-                    ui.label(
-                        RichText::new(format!("{actual_fps:.1} / {target_fps} fps"))
-                            .monospace()
+                        ui.label(
+                            RichText::new(format!(
+                                "{}x{} @{:.1}x",
+                                sketch.canvas_width,
+                                sketch.canvas_height,
+                                sketch.runner.zoom()
+                            ))
+                            .color(fg)
                             .small(),
-                    );
-                    ui.separator();
-                    ui.label(
-                        RichText::new(format!(
-                            "{}x{} @ {:.1}x",
-                            sketch.canvas_width, sketch.canvas_height, zoom
-                        ))
-                        .monospace()
-                        .small()
-                        .weak(),
-                    );
-                } else {
-                    ui.label(RichText::new("No sketch loaded").small().weak());
+                        );
+                    }
+                });
+                if hdr_resp.clicked() {
+                    self.focused_pane = FocusedPane::Render;
+                }
+
+                // Plain text transport + Loop + GIF export toolbar
+                let mut export_clicked = false;
+                egui::Frame::NONE
+                    .inner_margin(Margin::symmetric(6, 3))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            let has_sketch = self.active_sketch.is_some();
+
+                            let play_lbl = if self.playing { "[PAUSE]" } else { "[PLAY]" };
+                            if ui
+                                .add_enabled(has_sketch, egui::Button::new(play_lbl).frame(false))
+                                .on_hover_text("Play / Pause (F5 or Ctrl/Cmd+P)")
+                                .clicked()
+                            {
+                                self.toggle_play(&ctx);
+                            }
+
+                            if ui
+                                .add_enabled(has_sketch, egui::Button::new("[RESTART]").frame(false))
+                                .on_hover_text("Restart from frame 1 (Ctrl/Cmd+R)")
+                                .clicked()
+                            {
+                                self.restart_sketch(&ctx);
+                            }
+
+                            if ui
+                                .add_enabled(
+                                    has_sketch && !self.playing,
+                                    egui::Button::new("[STEP]").frame(false),
+                                )
+                                .on_hover_text("Step one frame while paused (F6)")
+                                .clicked()
+                            {
+                                self.step_once(&ctx);
+                            }
+
+                            let loop_lbl = if self.loop_playback {
+                                "[LOOP:ON]"
+                            } else {
+                                "[LOOP:OFF]"
+                            };
+                            if ui
+                                .add(egui::Button::new(loop_lbl).frame(false))
+                                .on_hover_text("Loop playback on sketch end (Ctrl/Cmd+L)")
+                                .clicked()
+                            {
+                                self.toggle_loop();
+                            }
+
+                            ui.label(RichText::new("|").color(p.muted));
+
+                            if self.gif_exporting {
+                                ui.label(RichText::new("EXPORTING...").color(p.fg));
+                            } else {
+                                if ui
+                                    .add_enabled(
+                                        has_sketch,
+                                        egui::Button::new("[EXPORT GIF]").frame(false),
+                                    )
+                                    .on_hover_text("Export GIF (Ctrl/Cmd+E)")
+                                    .clicked()
+                                {
+                                    export_clicked = true;
+                                }
+
+                                if let Some(sketch) = &self.active_sketch {
+                                    if let Some(cfg) = sketch.runner.gif_config() {
+                                        let eff = match sketch.runner.duration() {
+                                            Some(d) if d < cfg.frames => d,
+                                            _ => cfg.frames,
+                                        };
+                                        ui.label(
+                                            RichText::new(format!("{}fps/{}f", cfg.fps, eff))
+                                                .color(p.muted)
+                                                .small(),
+                                        );
+                                    } else {
+                                        ui.label(RichText::new("fps:").color(p.muted).small());
+                                        ui.add(
+                                            DragValue::new(&mut self.export_fps)
+                                                .range(1..=60)
+                                                .speed(0.5),
+                                        );
+                                        ui.label(RichText::new("f:").color(p.muted).small());
+                                        ui.add(
+                                            DragValue::new(&mut self.export_frames)
+                                                .range(1..=1000)
+                                                .speed(1.0),
+                                        );
+                                    }
+                                }
+                            }
+
+                            if let Some(preview) = &self.gif_preview {
+                                let under = is_within_budget(preview.file_size);
+                                let color = MonoPalette::gif_budget_color(under, p.dark_mode);
+                                let pill = format!("[GIF {}/128KB]", format_kb(preview.file_size));
+                                if ui
+                                    .add(
+                                        egui::Button::new(RichText::new(pill).color(color).small())
+                                            .frame(false),
+                                    )
+                                    .on_hover_text("Open GIF export preview")
+                                    .clicked()
+                                {
+                                    self.gif_preview_open = true;
+                                }
+                            }
+                        });
+                    });
+
+                if export_clicked {
+                    self.trigger_gif_export(&ctx);
+                }
+
+                thin_hrule(ui, p);
+
+                // Live real-pixel canvas centered inside a crisp 1px monochrome frame
+                let available = ui.available_size();
+                let mut mouse_update: Option<(f32, f32, bool)> = None;
+                ui.allocate_ui_with_layout(
+                    available,
+                    egui::Layout::centered_and_justified(egui::Direction::TopDown),
+                    |ui| {
+                        if let Some(sketch) = &self.active_sketch {
+                            if let Some(tex) = &sketch.texture {
+                                let zoom = sketch.runner.zoom().max(0.25);
+                                let desired = Vec2::new(
+                                    sketch.canvas_width as f32 * zoom,
+                                    sketch.canvas_height as f32 * zoom,
+                                );
+                                let display_size =
+                                    fit_preserving_aspect(desired, available - Vec2::splat(20.0));
+
+                                egui::Frame::NONE
+                                    .stroke(Stroke::new(1.0, p.fg))
+                                    .show(ui, |ui| {
+                                        let response = ui.add(
+                                            egui::Image::new((tex.id(), display_size))
+                                                .sense(egui::Sense::click_and_drag()),
+                                        );
+                                        if response.clicked() {
+                                            self.focused_pane = FocusedPane::Render;
+                                        }
+                                        if let Some(pos) = response.hover_pos() {
+                                            let rect = response.rect;
+                                            if rect.width() > 0.0 && rect.height() > 0.0 {
+                                                let nx = ((pos.x - rect.left()) / rect.width())
+                                                    .clamp(0.0, 1.0)
+                                                    * sketch.canvas_width as f32;
+                                                let ny = ((pos.y - rect.top()) / rect.height())
+                                                    .clamp(0.0, 1.0)
+                                                    * sketch.canvas_height as f32;
+                                                let pressed =
+                                                    ui.input(|i| i.pointer.primary_down());
+                                                mouse_update = Some((nx, ny, pressed));
+                                            }
+                                        }
+                                    });
+                            } else {
+                                ui.label(RichText::new("WAITING FOR FRAME 1...").color(p.muted));
+                            }
+                        } else {
+                            let msg = match &self.build_state {
+                                BuildUiState::Building => "COMPILING SKETCH...",
+                                _ => "SAVE SKETCH OR SELECT AN EXAMPLE.",
+                            };
+                            ui.label(RichText::new(msg).color(p.muted));
+                        }
+                    },
+                );
+                if let (Some(sketch), Some((mx, my, pressed))) =
+                    (self.active_sketch.as_mut(), mouse_update)
+                {
+                    sketch.runner.set_mouse(mx, my, pressed);
                 }
             });
-
-            ui.separator();
-
-            // Live render canvas scaled with nearest-neighbour by zoom
-            let available = ui.available_size();
-            let mut mouse_update: Option<(f32, f32, bool)> = None;
-            ui.allocate_ui_with_layout(
-                available,
-                egui::Layout::centered_and_justified(egui::Direction::TopDown),
-                |ui| {
-                    if let Some(sketch) = &self.active_sketch {
-                        if let Some(tex) = &sketch.texture {
-                            let zoom = sketch.runner.zoom().max(0.25);
-                            let desired = Vec2::new(
-                                sketch.canvas_width as f32 * zoom,
-                                sketch.canvas_height as f32 * zoom,
-                            );
-                            let display_size =
-                                fit_preserving_aspect(desired, available - Vec2::splat(16.0));
-
-                            egui::Frame::NONE
-                                .stroke(Stroke::new(1.0, Color32::from_gray(90)))
-                                .show(ui, |ui| {
-                                    let response = ui.add(
-                                        egui::Image::new((tex.id(), display_size))
-                                            .sense(egui::Sense::click_and_drag()),
-                                    );
-                                    if let Some(pos) = response.hover_pos() {
-                                        let rect = response.rect;
-                                        if rect.width() > 0.0 && rect.height() > 0.0 {
-                                            let nx = ((pos.x - rect.left()) / rect.width())
-                                                .clamp(0.0, 1.0)
-                                                * sketch.canvas_width as f32;
-                                            let ny = ((pos.y - rect.top()) / rect.height())
-                                                .clamp(0.0, 1.0)
-                                                * sketch.canvas_height as f32;
-                                            let pressed = ui.input(|i| i.pointer.primary_down());
-                                            mouse_update = Some((nx, ny, pressed));
-                                        }
-                                    }
-                                });
-                        } else {
-                            ui.label("Waiting for first frame...");
-                        }
-                    } else {
-                        match &self.build_state {
-                            BuildUiState::Building { .. } => {
-                                ui.vertical_centered(|ui| {
-                                    ui.spinner();
-                                    ui.label("Compiling sketch...");
-                                });
-                            }
-                            _ => {
-                                ui.label(
-                                    RichText::new(
-                                        "Save your sketch or pick an example from the sidebar.",
-                                    )
-                                    .weak(),
-                                );
-                            }
-                        }
-                    }
-                },
-            );
-            if let (Some(sketch), Some((mx, my, pressed))) =
-                (self.active_sketch.as_mut(), mouse_update)
-            {
-                sketch.runner.set_mouse(mx, my, pressed);
-            }
-        });
     }
 }
 
@@ -1707,33 +1801,37 @@ impl eframe::App for EditorApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
-        // Global shortcuts must be checked before widgets consume key events.
-        if ctx.input_mut(|i| i.consume_shortcut(&SAVE_SHORTCUT)) {
-            self.save_current_file(&ctx);
-        }
-        if ctx.input_mut(|i| i.consume_shortcut(&OPEN_SHORTCUT)) {
-            self.open_file_dialog(&ctx);
-        }
+        // Reactive check: pause live animation ticks when unfocused or minimized.
+        let window_active = ctx.input(|i| {
+            i.focused && !i.viewport().minimized.unwrap_or(false)
+        });
 
+        self.handle_global_shortcuts(&ctx);
         self.poll_watch_events();
         self.poll_build_events(&ctx);
         self.poll_gif_events();
-        self.tick_playback(&ctx);
+        self.tick_playback(&ctx, window_active);
 
-        // Keep build/export spinners animated while background jobs run.
-        if matches!(self.build_state, BuildUiState::Building { .. }) || self.gif_exporting {
-            ctx.request_repaint_after(Duration::from_millis(100));
-        }
-
+        // Fixed terminal-grid layout: top bar, bottom status line, output pane,
+        // left explorer tree, center code pane, right live pixel render pane.
         self.render_top_bar(ui);
+        self.render_status_line(ui, window_active);
         self.render_bottom_panel(ui);
         self.render_sidebar(ui);
         self.render_code_pane(ui);
         self.render_preview_pane(ui);
 
         if let Some(preview) = &mut self.gif_preview {
-            show_gif_preview_window(&ctx, preview, &mut self.gif_preview_open);
+            show_gif_preview_window(
+                &ctx,
+                preview,
+                &mut self.gif_preview_open,
+                window_active,
+                self.palette,
+            );
         }
+
+        show_help_overlay(&ctx, &mut self.help_open, &self.plugins, self.palette);
     }
 }
 
@@ -1773,5 +1871,20 @@ mod tests {
         ]);
         assert_eq!(opts.initial_path, Some(PathBuf::from("examples/dither.rs")));
         assert_eq!(opts.auto_export_gif, Some(PathBuf::from("/tmp/out.gif")));
+    }
+
+    #[test]
+    fn all_four_builtin_plugins_register_panes_commands_and_keybindings() {
+        let mut reg = PluginRegistry::default();
+        reg.register_plugin(&SyntaxPlugin);
+        reg.register_plugin(&ExplorerPlugin);
+        reg.register_plugin(&OutputPlugin);
+        reg.register_plugin(&GifExportPlugin);
+
+        let ids: Vec<&str> = reg.plugins().iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, vec!["syntax", "explorer", "output", "gif-export"]);
+        assert!(reg.panes().len() >= 3);
+        assert!(reg.commands().len() >= 6);
+        assert!(reg.keybindings().len() >= 8);
     }
 }

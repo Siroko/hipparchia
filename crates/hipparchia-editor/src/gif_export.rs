@@ -1,13 +1,17 @@
+//! GIF export plugin & monochrome preview overlay with 128 KB budget indicator.
+
+use crate::plugin::{CommandSpec, EditorPlugin, KeybindingSpec, PaneSlot, PaneSpec, PluginRegistry};
 use crate::runner::SketchRunner;
+use crate::theme::{thin_hrule, MonoPalette};
 use eframe::egui::{
-    self, Color32, ColorImage, RichText, Stroke, TextureHandle, TextureOptions, Vec2,
+    self, ColorImage, Margin, RichText, Stroke, TextureHandle, TextureOptions, Vec2,
 };
 use image::codecs::gif::GifDecoder;
 use image::AnimationDecoder;
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Hipparchia's 128 KB GIF file-size budget (131,072 bytes).
 pub const GIF_BUDGET_BYTES: usize = 128 * 1024;
@@ -18,6 +22,41 @@ pub const DEFAULT_EXPORT_FPS: u16 = 15;
 /// Default fallback frame count when a sketch sets neither `save_gif` nor `dur`.
 pub const DEFAULT_EXPORT_FRAMES: u64 = 60;
 
+/// Built-in plugin providing GIF export and the 128 KB budget preview overlay.
+pub struct GifExportPlugin;
+
+impl EditorPlugin for GifExportPlugin {
+    fn id(&self) -> &'static str {
+        "gif-export"
+    }
+
+    fn name(&self) -> &'static str {
+        "GIF Export & Budget Preview"
+    }
+
+    fn register(&self, reg: &mut PluginRegistry) {
+        reg.add_pane(PaneSpec {
+            id: "gif_preview",
+            title: "GIF EXPORT PREVIEW",
+            slot: PaneSlot::Overlay,
+            plugin_id: self.id(),
+        });
+        reg.add_command(CommandSpec {
+            name: "export-gif",
+            aliases: &[],
+            usage: "Export animated GIF",
+            description: "Export sketch from frame 1 once and preview size against 128 KB budget",
+            plugin_id: self.id(),
+        });
+        reg.add_keybinding(KeybindingSpec {
+            keys: "Ctrl/Cmd+E",
+            context: "Global",
+            description: "Export GIF (save dialog + preview)",
+            plugin_id: self.id(),
+        });
+    }
+}
+
 /// Single decoded RGBA frame from an exported GIF.
 #[derive(Debug, Clone)]
 pub struct DecodedGifFrame {
@@ -27,7 +66,7 @@ pub struct DecodedGifFrame {
     pub delay: Duration,
 }
 
-/// Decoded exported GIF ready for animated preview and budget inspection.
+/// Decoded exported GIF ready for reactive frame-timed preview and budget inspection.
 pub struct ExportedGifPreview {
     pub path: PathBuf,
     pub file_size: usize,
@@ -36,7 +75,7 @@ pub struct ExportedGifPreview {
     pub fps: u16,
     pub frames: Vec<DecodedGifFrame>,
     pub current_frame: usize,
-    pub last_advance: Instant,
+    pub last_advance_secs: Option<f64>,
     pub playing: bool,
     pub texture: Option<TextureHandle>,
 }
@@ -88,7 +127,7 @@ pub fn export_gif_to_file(
         fps,
         frames: decoded_frames,
         current_frame: 0,
-        last_advance: Instant::now(),
+        last_advance_secs: None,
         playing: true,
         texture: None,
     })
@@ -132,27 +171,31 @@ pub fn decode_gif_bytes(bytes: &[u8]) -> Result<(u32, u32, Vec<DecodedGifFrame>)
 }
 
 impl ExportedGifPreview {
-    fn tick(&mut self, ctx: &egui::Context) {
+    fn tick(&mut self, ctx: &egui::Context, window_active: bool) {
         if self.frames.is_empty() {
             return;
         }
         if self.texture.is_none() {
             self.upload_current_frame(ctx);
         }
-        if !self.playing || self.frames.len() <= 1 {
+        // Permacomputing reactive mode: never repaint when paused or unfocused.
+        if !self.playing || !window_active || self.frames.len() <= 1 {
+            self.last_advance_secs = None;
             return;
         }
-        let delay = self.frames[self.current_frame].delay;
-        let elapsed = self.last_advance.elapsed();
+        let now = ctx.input(|i| i.time);
+        let last = *self.last_advance_secs.get_or_insert(now);
+        let delay = self.frames[self.current_frame].delay.as_secs_f64();
+        let elapsed = (now - last).max(0.0);
         if elapsed >= delay {
             self.current_frame = (self.current_frame + 1) % self.frames.len();
-            self.last_advance = Instant::now();
+            self.last_advance_secs = Some(now);
             self.upload_current_frame(ctx);
         }
-        let remaining = self.frames[self.current_frame]
-            .delay
-            .saturating_sub(self.last_advance.elapsed());
-        ctx.request_repaint_after(remaining.max(Duration::from_millis(10)));
+        let next_delay = self.frames[self.current_frame].delay.as_secs_f64();
+        let next_elapsed = (now - self.last_advance_secs.unwrap_or(now)).max(0.0);
+        let remaining = (next_delay - next_elapsed).max(0.01);
+        ctx.request_repaint_after(Duration::from_secs_f64(remaining));
     }
 
     fn upload_current_frame(&mut self, ctx: &egui::Context) {
@@ -176,80 +219,115 @@ impl ExportedGifPreview {
     }
 }
 
-/// Renders the floating GIF export preview window showing the actual exported
-/// animation and file size against the 128 KB Hipparchia budget.
+/// Renders the sharp monochrome GIF export preview overlay showing the real
+/// exported GIF pixels and its file size against the 128 KB budget (green under, red over).
 pub fn show_gif_preview_window(
     ctx: &egui::Context,
     preview: &mut ExportedGifPreview,
     open: &mut bool,
+    window_active: bool,
+    palette: MonoPalette,
 ) {
     if !*open {
         return;
     }
-    preview.tick(ctx);
+    preview.tick(ctx, window_active);
 
     let under_budget = is_within_budget(preview.file_size);
-    let budget_color = if under_budget {
-        Color32::from_rgb(80, 200, 120)
-    } else {
-        Color32::from_rgb(235, 85, 80)
-    };
+    let budget_color = MonoPalette::gif_budget_color(under_budget, palette.dark_mode);
     let ratio = (preview.file_size as f32) / (GIF_BUDGET_BYTES as f32);
     let pct = ratio * 100.0;
 
-    egui::Window::new("GIF Export Preview")
-        .open(open)
+    let frame = egui::Frame::NONE
+        .fill(palette.bg)
+        .stroke(palette.strong_rule())
+        .inner_margin(Margin::same(8));
+
+    let mut close_clicked = false;
+    egui::Window::new("GIF EXPORT PREVIEW")
+        .title_bar(false)
         .collapsible(false)
-        .resizable(true)
-        .default_width(360.0)
-        .default_pos(ctx.content_rect().center() - Vec2::new(180.0, 210.0))
+        .resizable(false)
+        .frame(frame)
+        .default_width(380.0)
+        .default_pos(ctx.content_rect().center() - Vec2::new(190.0, 210.0))
         .show(ctx, |ui| {
-            // File size vs 128 KB budget banner
+            // Sharp inverted monochrome header bar
+            egui::Frame::NONE
+                .fill(palette.fg)
+                .inner_margin(Margin::symmetric(6, 2))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("[GIF EXPORT PREVIEW]").color(palette.bg));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("[ESC: CLOSE]").color(palette.bg).small(),
+                                    )
+                                    .frame(false),
+                                )
+                                .clicked()
+                            {
+                                close_clicked = true;
+                            }
+                        });
+                    });
+                });
+
+            ui.add_space(6.0);
+
+            // File size vs 128 KB budget (green under, red over)
             ui.horizontal(|ui| {
-                ui.label(RichText::new("File size:").strong());
-                let size_text = format!(
-                    "{} / 128.0 KB ({:.0}%)",
-                    format_kb(preview.file_size),
-                    pct
+                ui.label(RichText::new("SIZE:").color(palette.muted));
+                let status = if under_budget { "OK" } else { "OVER BUDGET" };
+                ui.colored_label(
+                    budget_color,
+                    RichText::new(format!(
+                        "{} / 128.0 KB ({:.0}%) [{status}]",
+                        format_kb(preview.file_size),
+                        pct
+                    )),
                 );
-                ui.colored_label(budget_color, RichText::new(size_text).strong().monospace());
-                if under_budget {
-                    ui.colored_label(budget_color, RichText::new("Within budget").small());
-                } else {
-                    ui.colored_label(budget_color, RichText::new("OVER 128 KB BUDGET").strong().small());
-                }
             });
 
-            // Visual budget bar
-            let bar = egui::ProgressBar::new(ratio.clamp(0.0, 1.0))
-                .fill(budget_color)
-                .desired_height(8.0);
-            ui.add(bar);
+            // Flat 1px-bordered monochrome/budget bar (zero rounding)
+            let (bar_rect, _) = ui.allocate_exact_size(
+                Vec2::new(ui.available_width().max(120.0), 8.0),
+                egui::Sense::hover(),
+            );
+            let painter = ui.painter();
+            painter.rect_filled(bar_rect, 0.0, palette.surface);
+            let fill_w = bar_rect.width() * ratio.clamp(0.0, 1.0);
+            let fill_rect =
+                egui::Rect::from_min_size(bar_rect.min, Vec2::new(fill_w, bar_rect.height()));
+            painter.rect_filled(fill_rect, 0.0, budget_color);
+            painter.rect_stroke(bar_rect, 0.0, palette.rule(), egui::StrokeKind::Inside);
 
             ui.add_space(4.0);
             ui.label(
                 RichText::new(format!(
-                    "{}x{} · {} frames · {} fps · {} bytes",
+                    "{}x{} | {} frames | {} fps | {} bytes",
                     preview.width,
                     preview.height,
                     preview.frames.len(),
                     preview.fps,
                     preview.file_size
                 ))
-                .monospace()
-                .small()
-                .weak(),
+                .color(palette.muted)
+                .small(),
             );
             ui.label(
                 RichText::new(preview.path.display().to_string())
-                    .monospace()
-                    .small()
-                    .weak(),
+                    .color(palette.muted)
+                    .small(),
             );
 
-            ui.separator();
+            ui.add_space(4.0);
+            thin_hrule(ui, palette);
+            ui.add_space(6.0);
 
-            // Animated GIF preview (nearest-neighbour zoomed to ~256px)
+            // Real-pixel exported GIF preview framed with a 1px rule
             ui.vertical_centered(|ui| {
                 if let Some(tex) = &preview.texture {
                     let scale = if preview.width > 0 && preview.height > 0 {
@@ -259,7 +337,7 @@ pub fn show_gif_preview_window(
                     };
                     let size = Vec2::new(preview.width as f32 * scale, preview.height as f32 * scale);
                     egui::Frame::NONE
-                        .stroke(Stroke::new(1.0, Color32::from_gray(95)))
+                        .stroke(Stroke::new(1.0, palette.fg))
                         .show(ui, |ui| {
                             ui.add(egui::Image::new((tex.id(), size)));
                         });
@@ -267,30 +345,36 @@ pub fn show_gif_preview_window(
             });
 
             ui.add_space(6.0);
+            thin_hrule(ui, palette);
+            ui.add_space(4.0);
+
             ui.horizontal(|ui| {
-                let toggle_label = if preview.playing { "Pause" } else { "Play" };
+                let toggle_label = if preview.playing { "[PAUSE]" } else { "[PLAY]" };
                 if ui.button(toggle_label).clicked() {
                     preview.playing = !preview.playing;
-                    preview.last_advance = Instant::now();
+                    preview.last_advance_secs = None;
                 }
-                if ui.button("Restart").clicked() {
+                if ui.button("[RESTART]").clicked() {
                     preview.current_frame = 0;
-                    preview.last_advance = Instant::now();
+                    preview.last_advance_secs = None;
                     preview.upload_current_frame(ctx);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
                         RichText::new(format!(
-                            "Frame {} / {}",
+                            "FRAME {}/{}",
                             preview.current_frame + 1,
                             preview.frames.len()
                         ))
-                        .monospace()
-                        .small(),
+                        .color(palette.muted),
                     );
                 });
             });
         });
+
+    if close_clicked {
+        *open = false;
+    }
 }
 
 #[cfg(test)]

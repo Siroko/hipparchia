@@ -14,12 +14,19 @@ pub struct WatchEvent {
     pub contents: String,
 }
 
+enum WatcherSignal {
+    FileEvent,
+    Stop,
+}
+
 /// Watches a single sketch file via its parent directory so both in-place writes
 /// and atomic rename saves (VSCode, Vim, macOS safe-save) are detected reliably.
+///
+/// Blocks completely with zero wakeups while idle (permacomputing reactive I/O).
 pub struct SketchWatcher {
     _watcher: RecommendedWatcher,
     watched_path: PathBuf,
-    stop_tx: mpsc::Sender<()>,
+    signal_tx: mpsc::Sender<WatcherSignal>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -43,14 +50,15 @@ impl SketchWatcher {
             .map(|n| n.to_os_string())
             .unwrap_or_default();
 
-        let (raw_tx, raw_rx) = mpsc::channel::<()>();
+        let (signal_tx, signal_rx) = mpsc::channel::<WatcherSignal>();
+        let cb_tx = signal_tx.clone();
         let target_name_cb = target_name.clone();
 
         let mut watcher = RecommendedWatcher::new(
             move |res: Result<Event, notify::Error>| {
                 if let Ok(event) = res {
                     if is_relevant_event(&event, &target_name_cb) {
-                        let _ = raw_tx.send(());
+                        let _ = cb_tx.send(WatcherSignal::FileEvent);
                     }
                 }
             },
@@ -59,21 +67,20 @@ impl SketchWatcher {
 
         watcher.watch(&canonical_parent, RecursiveMode::NonRecursive)?;
 
-        let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let watch_path_thread = file_path.clone();
         let on_event = Arc::new(on_event);
 
         let worker = thread::Builder::new()
             .name("hipparchia-file-watcher".into())
             .spawn(move || {
-                debounce_loop(watch_path_thread, raw_rx, stop_rx, event_tx, on_event);
+                debounce_loop(watch_path_thread, signal_rx, event_tx, on_event);
             })
             .ok();
 
         Ok(Self {
             _watcher: watcher,
             watched_path: file_path,
-            stop_tx,
+            signal_tx,
             worker,
         })
     }
@@ -85,7 +92,7 @@ impl SketchWatcher {
 
 impl Drop for SketchWatcher {
     fn drop(&mut self) {
-        let _ = self.stop_tx.send(());
+        let _ = self.signal_tx.send(WatcherSignal::Stop);
         if let Some(handle) = self.worker.take() {
             let _ = handle.join();
         }
@@ -109,8 +116,7 @@ fn is_relevant_event(event: &Event, target_name: &std::ffi::OsStr) -> bool {
 
 fn debounce_loop(
     file_path: PathBuf,
-    raw_rx: Receiver<()>,
-    stop_rx: Receiver<()>,
+    signal_rx: Receiver<WatcherSignal>,
     event_tx: mpsc::Sender<WatchEvent>,
     on_event: Arc<dyn Fn() + Send + Sync>,
 ) {
@@ -118,22 +124,24 @@ fn debounce_loop(
     let mut last_seen_contents: Option<String> = std::fs::read_to_string(&file_path).ok();
 
     loop {
-        if stop_rx.try_recv().is_ok() {
-            break;
-        }
-
-        let timeout = match pending_deadline {
-            Some(deadline) => deadline.saturating_duration_since(Instant::now()),
-            None => Duration::from_millis(100),
-        };
-
-        match raw_rx.recv_timeout(timeout) {
-            Ok(()) => {
-                pending_deadline = Some(Instant::now() + DEBOUNCE_WINDOW);
+        match pending_deadline {
+            None => {
+                // Zero-CPU blocking wait until an OS file event or Stop arrives.
+                match signal_rx.recv() {
+                    Ok(WatcherSignal::FileEvent) => {
+                        pending_deadline = Some(Instant::now() + DEBOUNCE_WINDOW);
+                    }
+                    Ok(WatcherSignal::Stop) | Err(_) => break,
+                }
             }
-            Err(RecvTimeoutError::Timeout) => {
-                if let Some(deadline) = pending_deadline {
-                    if Instant::now() >= deadline {
+            Some(deadline) => {
+                let timeout = deadline.saturating_duration_since(Instant::now());
+                match signal_rx.recv_timeout(timeout) {
+                    Ok(WatcherSignal::FileEvent) => {
+                        pending_deadline = Some(Instant::now() + DEBOUNCE_WINDOW);
+                    }
+                    Ok(WatcherSignal::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+                    Err(RecvTimeoutError::Timeout) => {
                         pending_deadline = None;
                         if let Ok(contents) = std::fs::read_to_string(&file_path) {
                             if last_seen_contents.as_deref() == Some(contents.as_str()) {
@@ -153,7 +161,6 @@ fn debounce_loop(
                     }
                 }
             }
-            Err(RecvTimeoutError::Disconnected) => break,
         }
     }
 }
