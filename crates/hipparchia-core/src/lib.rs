@@ -19,10 +19,10 @@ mod transform;
 pub use color::{HighlightColor, StrokeCap};
 pub use context::Context;
 pub use dither::DitherAlgorithm;
-pub use gif::{GifConfig, GifMode};
+pub use gif::{GifConfig, GifMode, MemoryGifEncoder};
 pub use math::{cos, map, sin, tan};
 pub use modes::{EllipseMode, RectMode};
-pub use random::{random_max, random_range, random_unit};
+pub use random::{next_seed, random_max, random_range, random_unit, seed_random};
 
 /// Convenience import for sketches: `use hipparchia_core::prelude::*;`
 pub mod prelude {
@@ -67,6 +67,7 @@ pub trait Sketch {
 /// for CI/tests/export-only runs. If the sketch calls [`Context::save_gif_to`]
 /// in `setup`, that configuration wins over the `default_*` arguments;
 /// otherwise `default_path`/`default_fps`/`default_frames` are used.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run_headless<S: Sketch + 'static>(
     mut sketch: S,
     default_path: &str,

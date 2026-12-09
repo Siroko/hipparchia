@@ -3,7 +3,35 @@
 //! texture (scaled by `zoom`); the GIF recorder reads the pixels back into a
 //! tightly packed RGBA8 buffer.
 
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context as TaskContext, Poll, Waker};
+
 use super::pipeline::{Renderer, Vertex};
+
+struct MapState {
+    result: Option<Result<(), wgpu::BufferAsyncError>>,
+    waker: Option<Waker>,
+}
+
+struct BufferMapFuture {
+    state: Arc<Mutex<MapState>>,
+}
+
+impl Future for BufferMapFuture {
+    type Output = Result<(), wgpu::BufferAsyncError>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<Self::Output> {
+        let mut guard = self.state.lock().unwrap();
+        if let Some(res) = guard.result.take() {
+            Poll::Ready(res)
+        } else {
+            guard.waker = Some(cx.waker().clone());
+            Poll::Pending
+        }
+    }
+}
 
 /// Offscreen canvas target: RGBA8 texture + view + readback buffer.
 pub struct Offscreen {
@@ -74,6 +102,7 @@ impl Offscreen {
 
     /// Map the readback buffer (after the encoder was submitted) and return
     /// the tightly packed RGBA8 pixels.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn map_readback(&self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
         let (width, height) = self.size;
         // async callback + channel, then block the device until it fired
@@ -89,6 +118,43 @@ impl Offscreen {
             .map_err(|e| format!("map channel closed: {e}"))?
             .map_err(|e| format!("buffer map failed: {e}"))?;
 
+        Ok(self.copy_mapped_pixels(&slice, width, height))
+    }
+
+    /// Asynchronously map the readback buffer and return tightly packed RGBA8
+    /// pixels. Works on both native targets and `wasm32-unknown-unknown` (WebGPU).
+    pub async fn map_readback_async(&self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
+        let (width, height) = self.size;
+        let slice = self.buffer.slice(..);
+        let state = Arc::new(Mutex::new(MapState {
+            result: None,
+            waker: None,
+        }));
+        let state_cb = Arc::clone(&state);
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let mut guard = state_cb.lock().unwrap();
+            guard.result = Some(res);
+            if let Some(waker) = guard.waker.take() {
+                waker.wake();
+            }
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            device
+                .poll(wgpu::PollType::Wait)
+                .map_err(|e| format!("device poll failed: {e}"))?;
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = device;
+
+        BufferMapFuture { state }
+            .await
+            .map_err(|e| format!("buffer map failed: {e}"))?;
+
+        Ok(self.copy_mapped_pixels(&slice, width, height))
+    }
+
+    fn copy_mapped_pixels(&self, slice: &wgpu::BufferSlice<'_>, width: u32, height: u32) -> Vec<u8> {
         // copy row by row, dropping the 256-byte row padding
         let mapped = slice.get_mapped_range();
         let bpr = self.bytes_per_row as usize;
@@ -99,12 +165,13 @@ impl Offscreen {
         }
         drop(mapped);
         self.buffer.unmap();
-        Ok(pixels)
+        pixels
     }
 }
 
 /// Render one frame into a fresh offscreen target and read the pixels back.
 /// Used by the headless runner (`run_headless`).
+#[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::too_many_arguments)]
 pub fn render_to_rgba(
     device: &wgpu::Device,
@@ -127,4 +194,29 @@ pub fn render_to_rgba(
     offscreen.encode_copy(&mut encoder);
     queue.submit([encoder.finish()]);
     offscreen.map_readback(device)
+}
+
+/// Async version of [`render_to_rgba`] for WebGPU in the browser and async hosts.
+#[allow(clippy::too_many_arguments)]
+pub async fn render_to_rgba_async(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &Renderer,
+    size: (u32, u32),
+    clear: wgpu::Color,
+    fills: &[Vertex],
+    strokes: &[Vertex],
+    images: &[crate::image::ResolvedImageDraw],
+    image_assets: &[crate::image::Image],
+) -> Result<Vec<u8>, String> {
+    let offscreen = Offscreen::new(device, size);
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("hipparchia-offscreen-encoder"),
+    });
+    renderer.render(
+        device, queue, &mut encoder, &offscreen.view, size, clear, fills, strokes, images, image_assets,
+    );
+    offscreen.encode_copy(&mut encoder);
+    queue.submit([encoder.finish()]);
+    offscreen.map_readback_async(device).await
 }

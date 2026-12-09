@@ -6,7 +6,13 @@ description = "Window-free core for Hipparchia: Context API, WebGPU offscreen ra
 
 [dependencies]
 wgpu = "=25.0.2"
-pollster = "1"
 bytemuck = { version = "1", features = ["derive"] }
 gif = "0.14.2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = "1"
 image = "0.25"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }

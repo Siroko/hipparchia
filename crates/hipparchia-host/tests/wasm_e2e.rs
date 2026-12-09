@@ -477,3 +477,39 @@ fn invalid_wasm_missing_exports_and_oob_guest_memory_fail_safely() {
     let err = runner.step().expect_err("oob pointer should trap");
     assert!(matches!(err, SketchError::Trap(_)));
 }
+
+#[test]
+fn web_demo_sketches_run_in_native_host() {
+    let sketches_dir = repo_root().join("web/demo/sketches");
+    let dump_dir = std::env::var_os("HIPPARCHIA_DUMP_NATIVE_FRAMES_DIR").map(PathBuf::from);
+    if let Some(dir) = &dump_dir {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+
+    let cases: &[(&str, u64)] = &[
+        ("circular_spiral", 7),
+        ("dither", 15),
+        ("ref_highlight", 1),
+        ("invert_circle", 15),
+        ("invert_circle", 95),
+        ("ref_image", 15),
+    ];
+
+    for &(name, target_frame) in cases {
+        let wasm_path = sketches_dir.join(format!("{name}.wasm"));
+        let wasm_bytes = std::fs::read(&wasm_path)
+            .unwrap_or_else(|e| panic!("missing web demo sketch {}: {e}", wasm_path.display()));
+        let mut runner = SketchRunner::new(&wasm_bytes, repo_root())
+            .unwrap_or_else(|e| panic!("native host failed to load {name}.wasm: {e}"));
+        runner.setup().expect("setup ok");
+        for _ in 0..target_frame {
+            runner.step().expect("step ok");
+        }
+        let frame = runner.frame();
+        assert_eq!((frame.width, frame.height), (128, 128), "{name}");
+        assert_eq!(frame.rgba.len(), 128 * 128 * 4, "{name}");
+        if let Some(dir) = &dump_dir {
+            std::fs::write(dir.join(format!("{name}@{target_frame}.rgba")), frame.rgba).unwrap();
+        }
+    }
+}

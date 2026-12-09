@@ -7,42 +7,89 @@
 
 mod pipeline;
 mod readback;
+pub mod software;
 
 pub use pipeline::{ImageVertex, Renderer, Vertex};
-pub use readback::{render_to_rgba, Offscreen};
+#[cfg(not(target_arch = "wasm32"))]
+pub use readback::render_to_rgba;
+pub use readback::{render_to_rgba_async, Offscreen};
+pub use software::render_to_rgba_cpu;
 
-/// Create a headless WebGPU device/queue (no surface). Falls back to a
-/// software adapter (e.g. Lavapipe) when no GPU is available.
-pub fn create_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+/// Check whether `navigator.gpu` is accessible in the current JS global scope
+/// without panicking in non-browser environments (e.g. Node.js) or browsers
+/// lacking WebGPU.
+#[cfg(target_arch = "wasm32")]
+fn has_browser_webgpu() -> bool {
+    let global = js_sys::global();
+    let Ok(nav) = js_sys::Reflect::get(&global, &js_sys::JsString::from("navigator")) else {
+        return false;
+    };
+    if nav.is_undefined() || nav.is_null() {
+        return false;
+    }
+    let Ok(gpu) = js_sys::Reflect::get(&nav, &js_sys::JsString::from("gpu")) else {
+        return false;
+    };
+    !gpu.is_undefined() && !gpu.is_null()
+}
+
+/// Asynchronously create a headless WebGPU device/queue (no surface).
+/// On native targets this falls back to a software adapter (e.g. Lavapipe)
+/// when no GPU is available. On `wasm32-unknown-unknown` it uses the browser's
+/// WebGPU API (`navigator.gpu`) and returns `Err` cleanly if WebGPU is
+/// unavailable so callers can fall back to [`render_to_rgba_cpu`].
+pub async fn create_device_async() -> Result<(wgpu::Device, wgpu::Queue), String> {
+    #[cfg(target_arch = "wasm32")]
+    if !has_browser_webgpu() {
+        return Err("browser WebGPU (navigator.gpu) is not available".to_string());
+    }
+
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        #[cfg(target_arch = "wasm32")]
+        backends: wgpu::Backends::BROWSER_WEBGPU,
+        ..Default::default()
+    });
 
     // prefer a real GPU; on failure retry with the forced fallback adapter
-    // (software rendering, e.g. Lavapipe)
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        compatible_surface: None,
-        force_fallback_adapter: false,
-    }))
-    .or_else(|_| {
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::LowPower,
+    // (software rendering, e.g. Lavapipe on native or fallback on WebGPU)
+    let adapter = match instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: None,
-            force_fallback_adapter: true,
-        }))
-    })
-    .map_err(|e| format!("no wgpu adapter available: {e}"))?;
+            force_fallback_adapter: false,
+        })
+        .await
+    {
+        Ok(adapter) => adapter,
+        Err(_) => instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::LowPower,
+                compatible_surface: None,
+                force_fallback_adapter: true,
+            })
+            .await
+            .map_err(|e| format!("no wgpu adapter available: {e}"))?,
+    };
 
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("hipparchia-device"),
-        required_features: wgpu::Features::empty(),
-        required_limits: wgpu::Limits::default(),
-        memory_hints: wgpu::MemoryHints::default(),
-        trace: wgpu::Trace::Off,
-    }))
-    .map_err(|e| format!("request_device failed: {e}"))?;
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("hipparchia-device"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::default(),
+            memory_hints: wgpu::MemoryHints::default(),
+            trace: wgpu::Trace::Off,
+        })
+        .await
+        .map_err(|e| format!("request_device failed: {e}"))?;
 
     install_error_handler(&device);
     Ok((device, queue))
+}
+
+/// Create a headless WebGPU device/queue synchronously (native targets).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn create_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
+    pollster::block_on(create_device_async())
 }
 
 /// Print every uncaptured wgpu error (validation, out-of-memory, internal) to
