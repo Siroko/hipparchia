@@ -528,3 +528,70 @@ fn web_demo_sketches_run_in_native_host() {
         }
     }
 }
+
+#[test]
+fn reset_restarts_cleanly_from_frame_1_and_gif_export_records_exact_frames() {
+    let _gpu = gpu_test_lock();
+    let looping_sketch = r#"
+use hipparchia::prelude::*;
+struct LoopTest { acc: u8 }
+impl Sketch for LoopTest {
+    fn setup(&mut self, h: &mut Context) {
+        h.size(16, 16);
+        h.dur(3);
+        h.save_gif(15, 3, GifMode::EveryFrame);
+    }
+    fn draw(&mut self, h: &mut Context) {
+        self.acc = self.acc.saturating_add(20);
+        h.background(self.acc);
+    }
+}
+fn main() { hipparchia::run(LoopTest { acc: 0 }); }
+"#;
+    let wasm = compile_inline_wasm(looping_sketch, "hipparchia", "loop-reset");
+    let mut runner = SketchRunner::new(&wasm, repo_root()).expect("instantiate ok");
+    runner.setup().expect("setup ok");
+
+    runner.step().expect("frame 1");
+    assert_eq!(runner.frame_count(), 1);
+    assert!(!runner.should_exit());
+    let first_pass_frame1 = runner.frame().rgba.to_vec();
+
+    runner.step().expect("frame 2");
+    assert_eq!(runner.frame_count(), 2);
+    assert!(!runner.should_exit());
+
+    runner.step().expect("frame 3");
+    assert_eq!(runner.frame_count(), 3);
+    assert!(runner.should_exit());
+    let first_pass_frame3 = runner.frame().rgba.to_vec();
+    assert_ne!(first_pass_frame1, first_pass_frame3);
+
+    // Seamless reset from setup + frame 1
+    runner.reset().expect("reset ok");
+    runner.setup().expect("setup after reset");
+    assert!(!runner.should_exit());
+    assert_eq!(runner.frame_count(), 0);
+
+    runner.step().expect("restarted frame 1");
+    assert_eq!(runner.frame_count(), 1);
+    assert!(!runner.should_exit());
+    assert_eq!(
+        runner.frame().rgba,
+        first_pass_frame1.as_slice(),
+        "frame 1 after reset must match initial frame 1"
+    );
+
+    // GIF export still records exactly 3 frames once
+    let dir = temp_test_dir("loop-reset-gif");
+    let gif_path = dir.join("out.gif");
+    runner.export_gif(&gif_path, 15, 3).expect("export_gif ok");
+    let file = std::fs::File::open(&gif_path).expect("open gif");
+    let decoder = image::codecs::gif::GifDecoder::new(std::io::BufReader::new(file))
+        .expect("decode gif");
+    let frames = image::AnimationDecoder::into_frames(decoder)
+        .collect_frames()
+        .expect("collect frames");
+    assert_eq!(frames.len(), 3, "GIF export must record exactly 3 frames");
+    std::fs::remove_dir_all(&dir).ok();
+}

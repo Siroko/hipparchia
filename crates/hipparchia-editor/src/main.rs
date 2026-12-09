@@ -1,4 +1,4 @@
-use hipparchia_editor::app::EditorApp;
+use hipparchia_editor::app::{EditorApp, LaunchOptions};
 use hipparchia_editor::compiler::{compile_sketch, CompilerConfig, SketchCrateSource};
 use hipparchia_editor::runner::SketchRunner;
 use hipparchia_editor::starter::DEFAULT_SKETCH_SOURCE;
@@ -15,20 +15,20 @@ fn main() -> ExitCode {
         return run_verify_sketch(&args);
     }
 
-    let initial_path = args.into_iter().next().map(PathBuf::from);
+    let options = LaunchOptions::from_args(std::env::args_os());
 
     let native_options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Hipparchia Editor")
-            .with_inner_size([1180.0, 760.0])
-            .with_min_inner_size([640.0, 420.0]),
+            .with_inner_size([1360.0, 820.0])
+            .with_min_inner_size([780.0, 480.0]),
         ..Default::default()
     };
 
     match eframe::run_native(
         "Hipparchia Editor",
         native_options,
-        Box::new(move |cc| Ok(Box::new(EditorApp::new(cc, initial_path)))),
+        Box::new(move |cc| Ok(Box::new(EditorApp::with_options(cc, options)))),
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
@@ -142,8 +142,9 @@ fn verify_in_temp_dir(
     };
 
     let t0 = Instant::now();
-    let (wasm_bytes, _output) = compile_sketch(toolchain, &config, &sketch_path)
-        .map_err(|(summary, output)| format!("{summary}\n{output}"))?;
+    let compiled = compile_sketch(toolchain, &config, &sketch_path)
+        .map_err(|fail| format!("{}\n{}", fail.summary, fail.output))?;
+    let wasm_bytes = compiled.wasm_bytes;
     let cold_duration = t0.elapsed();
 
     if !wasm_bytes.starts_with(b"\0asm") {

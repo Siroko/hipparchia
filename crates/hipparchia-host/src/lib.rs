@@ -169,6 +169,33 @@ impl SketchRunner {
         Ok(())
     }
 
+    /// Re-instantiate the compiled wasm module cleanly (resetting all sketch
+    /// state, `frame_count`, `duration`, and exit flags) while reusing the
+    /// existing GPU device, renderer, and compiled Wasmtime module.
+    ///
+    /// Call [`SketchRunner::setup`] and [`SketchRunner::step`] after `reset`
+    /// to render frame 1.
+    pub fn reset(&mut self) -> Result<(), SketchError> {
+        let (store, instance) = instantiate_sketch(
+            &self.engine,
+            &self.module,
+            self.assets_dir.clone(),
+            self.device.clone(),
+            self.queue.clone(),
+            self.fuel_limit,
+        )?;
+        let (cw, ch) = store.data().ctx.canvas();
+        if (cw, ch) != (self.frame_width, self.frame_height) {
+            self.frame_width = cw;
+            self.frame_height = ch;
+            self.frame_rgba = vec![0u8; (cw * ch * 4) as usize];
+            self.offscreen = None;
+        }
+        self.store = store;
+        self.instance = instance;
+        Ok(())
+    }
+
     /// Advance the sketch by one frame (`draw()`), rasterize into RGBA8, and
     /// apply dithering if enabled. Inspect the output via [`SketchRunner::frame`].
     pub fn step(&mut self) -> Result<(), SketchError> {
