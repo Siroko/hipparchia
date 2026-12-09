@@ -130,9 +130,9 @@ impl TextBuffer {
         let mut out = String::new();
         let first = &self.lines[start.row];
         out.push_str(&first[char_to_byte(first, start.col)..]);
-        for row in (start.row + 1)..end.row {
+        for line in &self.lines[(start.row + 1)..end.row] {
             out.push('\n');
-            out.push_str(&self.lines[row]);
+            out.push_str(line);
         }
         out.push('\n');
         let last = &self.lines[end.row];

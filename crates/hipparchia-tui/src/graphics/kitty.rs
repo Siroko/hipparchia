@@ -20,7 +20,7 @@ pub fn encode_kitty_frame(rgba: &[u8], width: u32, height: u32, target: Rect) ->
     }
 
     let mut rgb = Vec::with_capacity((width * height * 3) as usize);
-    for px in rgba[..expected].chunks_exact(4) {
+    for px in rgba[..expected].as_chunks::<4>().0 {
         rgb.push(px[0]);
         rgb.push(px[1]);
         rgb.push(px[2]);

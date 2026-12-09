@@ -140,7 +140,7 @@ fn build_palette(rgba: &[u8]) -> (Vec<(u8, u8, u8)>, Vec<u8>) {
     let mut indices = Vec::with_capacity(rgba.len() / 4);
     let mut overflow = false;
 
-    for px in rgba.chunks_exact(4) {
+    for px in rgba.as_chunks::<4>().0 {
         let rgb = (px[0], px[1], px[2]);
         if let Some(&idx) = map.get(&rgb) {
             indices.push(idx);
@@ -170,7 +170,9 @@ fn build_palette(rgba: &[u8]) -> (Vec<(u8, u8, u8)>, Vec<u8>) {
         }
     }
     let fallback_indices = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|px| {
             let ri = (u16::from(px[0]) * 5 + 127) / 255;
             let gi = (u16::from(px[1]) * 5 + 127) / 255;
