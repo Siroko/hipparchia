@@ -1,0 +1,12 @@
+[package]
+name = "hipparchia-build"
+version = "0.1.0"
+edition = "2021"
+description = "Shared Rust/wasm32 toolchain discovery and per-sketch compilation worker for Hipparchia editors"
+
+[dependencies]
+dirs = "7"
+
+[dev-dependencies]
+hipparchia-host = { path = "../hipparchia-host" }
+tempfile = "3"

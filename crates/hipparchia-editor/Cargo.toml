@@ -7,6 +7,7 @@ description = "Desktop editor for Hipparchia sketches: side-by-side code editor 
 [dependencies]
 dirs = "7"
 eframe = "0.38"
+hipparchia-build = { path = "../hipparchia-build" }
 hipparchia-host = { path = "../hipparchia-host" }
 notify = "9"
 rfd = "0.18"
