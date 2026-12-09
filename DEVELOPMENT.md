@@ -14,7 +14,8 @@ user-facing docs live at https://timrodenbroeker.github.io/hipparchia/ .)
 ├── crates/
 │   ├── hipparchia-core/        # window-free core: Context, shapes, transform, image, dither, GIF, offscreen wgpu renderer
 │   ├── hipparchia-sketch/      # wasm32-unknown-unknown guest SDK (same user-facing API, extern "C" imports)
-│   └── hipparchia-host/        # wasmtime host runtime (SketchRunner, fuel-bounded execution, assets_dir images, GIF export)
+│   ├── hipparchia-host/        # wasmtime host runtime (SketchRunner, fuel-bounded execution, assets_dir images, GIF export)
+│   └── hipparchia-editor/      # desktop egui editor with side-by-side code editing and live wasm preview
 ├── examples/
 │   ├── *.rs                    # the example sketches (see https://timrodenbroeker.github.io/hipparchia/examples/)
 │   └── ref_*.rs                # one demo sketch per reference entry (see https://timrodenbroeker.github.io/hipparchia/reference/)
@@ -40,6 +41,21 @@ everything they need with `use hipparchia::prelude::*;`.
 - **`hipparchia-host`** — Wasmtime host (`SketchRunner`, `Frame`, `SketchError`)
   linking `"hipparchia"` imports to `hipparchia-core`, with fuel-bounded
   execution, sandboxed `assets_dir` image loading, and GIF export.
+- **`hipparchia-editor`** — desktop `eframe`/`egui` editor with side-by-side
+  code editing and live `wasm32-unknown-unknown` sketch reload powered by
+  `hipparchia-host`.
+
+## Running the editor
+
+Requires the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`):
+
+```bash
+cargo run -p hipparchia-editor
+cargo run -p hipparchia-editor -- examples/dither.rs
+```
+
+When launched from this workspace, generated per-sketch builds compile against
+the local `crates/hipparchia-sketch` crate automatically.
 
 ## Adding a sketch
 
