@@ -7,10 +7,12 @@
 //! render between fills and strokes, transformed by the current matrix like
 //! any other shape.
 
+use std::path::{Component, Path, PathBuf};
+
 use crate::context::Context;
 
 /// A loaded image: wgpu texture (kept alive here) plus view and sampler.
-pub(crate) struct Image {
+pub struct Image {
     pub width: u32,
     pub height: u32,
     #[allow(dead_code)]
@@ -28,12 +30,45 @@ pub(crate) struct ImageDraw {
 
 /// A draw with its path resolved to a cached [`Image`] index — what the
 /// renderer consumes.
-pub(crate) struct ResolvedImageDraw {
+pub struct ResolvedImageDraw {
     pub image: usize,
     pub corners: [[f32; 2]; 4],
 }
 
 impl Context {
+    /// Resolve `path` against `assets_dir` when sandboxed, or return it as-is
+    /// when running natively (`assets_dir` is `None`).
+    pub(crate) fn resolve_image_path(&self, path: &str) -> Option<PathBuf> {
+        let Some(base) = &self.assets_dir else {
+            return Some(PathBuf::from(path));
+        };
+        let req = Path::new(path);
+        if req.is_absolute() {
+            eprintln!("image: rejecting absolute path outside assets_dir: {path}");
+            return None;
+        }
+        for comp in req.components() {
+            if matches!(
+                comp,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            ) {
+                eprintln!("image: rejecting path traversal outside assets_dir: {path}");
+                return None;
+            }
+        }
+        let direct = base.join(req);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        if let Some(file_name) = req.file_name() {
+            let fallback = base.join(file_name);
+            if fallback.is_file() {
+                return Some(fallback);
+            }
+        }
+        Some(direct)
+    }
+
     /// Draw the image file at `path` with its top-left corner at `(x, y)` in
     /// canvas coordinates, at its natural pixel size — Processing's
     /// `image(img, x, y)`. The file is decoded and cached on first use;
@@ -69,19 +104,22 @@ impl Context {
         if let Some(d) = self.image_dims.get(path) {
             return *d;
         }
-        let d = match image::image_dimensions(path) {
-            Ok(d) => Some(d),
-            Err(e) => {
-                eprintln!("image: cannot read {path}: {e}");
-                None
-            }
+        let d = match self.resolve_image_path(path) {
+            Some(resolved) => match image::image_dimensions(&resolved) {
+                Ok(d) => Some(d),
+                Err(e) => {
+                    eprintln!("image: cannot read {path}: {e}");
+                    None
+                }
+            },
+            None => None,
         };
         self.image_dims.insert(path.to_string(), d);
         d
     }
 
     /// Called by the runners once the GPU device exists.
-    pub(crate) fn set_gpu(&mut self, device: wgpu::Device, queue: wgpu::Queue) {
+    pub fn set_gpu(&mut self, device: wgpu::Device, queue: wgpu::Queue) {
         self.gpu = Some((device, queue));
     }
 
@@ -92,7 +130,8 @@ impl Context {
             return Some(i);
         }
         let (device, queue) = self.gpu.clone()?;
-        let mut rgba = match image::open(path) {
+        let resolved = self.resolve_image_path(path)?;
+        let mut rgba = match image::open(&resolved) {
             Ok(img) => img.to_rgba8(),
             Err(e) => {
                 eprintln!("image: cannot decode {path}: {e}");
@@ -169,12 +208,11 @@ impl Context {
         let draws = std::mem::take(&mut self.image_draws);
         let mut out = Vec::with_capacity(draws.len());
         for d in draws {
-            match self.ensure_image(&d.path) {
-                Some(i) => out.push(ResolvedImageDraw {
+            if let Some(i) = self.ensure_image(&d.path) {
+                out.push(ResolvedImageDraw {
                     image: i,
                     corners: d.corners,
-                }),
-                None => {} // warning already printed; skip the draw
+                });
             }
         }
         out
@@ -186,7 +224,7 @@ mod tests {
     use super::*;
 
     /// Write a tiny 4x4 PNG of a known color into a temp dir, return its path.
-    fn write_test_png() -> String {
+    fn write_test_png() -> (PathBuf, String) {
         let dir = std::env::temp_dir().join(format!("hipparchia-img-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("test.png");
@@ -195,12 +233,12 @@ mod tests {
             *p = image::Rgba([10, 200, 30, 255]);
         }
         buf.save(&path).unwrap();
-        path.to_str().unwrap().to_string()
+        (dir, path.to_str().unwrap().to_string())
     }
 
     #[test]
     fn image_records_natural_size_and_caches_dimensions() {
-        let path = write_test_png();
+        let (_dir, path) = write_test_png();
         let mut h = Context::new(128, 128);
         h.image(&path, 10.0, 20.0);
         assert_eq!(h.image_dims.get(&path), Some(&Some((4, 4))));
@@ -212,7 +250,7 @@ mod tests {
 
     #[test]
     fn image_size_scales_and_applies_transform() {
-        let path = write_test_png();
+        let (_dir, path) = write_test_png();
         let mut h = Context::new(128, 128);
         h.translate(5.0, 5.0);
         h.image_size(&path, 0.0, 0.0, 8.0, 16.0);
@@ -231,7 +269,7 @@ mod tests {
 
     #[test]
     fn resolve_loads_texture_once_device_is_set() {
-        let path = write_test_png();
+        let (_dir, path) = write_test_png();
         let mut h = Context::new(128, 128);
         h.image(&path, 0.0, 0.0);
         h.image(&path, 32.0, 32.0); // same path twice
@@ -243,5 +281,18 @@ mod tests {
         assert_eq!(h.images.len(), 1);
         assert_eq!((h.images[0].width, h.images[0].height), (4, 4));
         assert!(h.image_draws.is_empty());
+    }
+
+    #[test]
+    fn assets_dir_resolves_relative_and_blocks_traversal() {
+        let (dir, _path) = write_test_png();
+        let mut h = Context::new(128, 128);
+        h.set_assets_dir(&dir);
+        h.image("test.png", 0.0, 0.0);
+        assert_eq!(h.image_draws.len(), 1);
+        h.image("../escape.png", 0.0, 0.0);
+        assert_eq!(h.image_draws.len(), 1); // blocked
+        h.image("/etc/passwd", 0.0, 0.0);
+        assert_eq!(h.image_draws.len(), 1); // blocked
     }
 }

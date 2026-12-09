@@ -7,12 +7,16 @@
 //! the sketch coordinate space and the GIF export size; [`Context::zoom`]
 //! only scales the preview **window** (`window_size`), never the canvas/GIF.
 
+use std::path::PathBuf;
+
 use crate::dither::DitherAlgorithm;
-use crate::gif::GifRecording;
+use crate::gif::{GifConfig, GifRecording};
 use crate::modes::{EllipseMode, RectMode};
 use crate::renderer;
 use crate::transform::{Mat3, IDENTITY};
 use crate::MAX_SIZE;
+
+const MAX_CAPTURED_LOGS: usize = 1024;
 
 /// Per-frame drawing context handed to [`Sketch::setup`](crate::Sketch::setup)
 /// and [`Sketch::draw`](crate::Sketch::draw): canvas size, frame counter,
@@ -38,7 +42,7 @@ pub struct Context {
     pub(crate) fill: [f32; 4],
     /// Current stroke color (linear RGBA, achromatic).
     pub(crate) stroke: [f32; 4],
-    /// Current stroke width in virtual (zoomed) pixels (default 1.0).
+    /// Current stroke width in canvas pixels (default 1.0).
     pub(crate) stroke_weight: f32,
     /// Whether shapes are filled (`fill` sets this, `no_fill` clears it).
     pub(crate) do_fill: bool,
@@ -63,7 +67,13 @@ pub struct Context {
     pub(crate) strokes: Vec<renderer::Vertex>,
     /// Active GIF recording, if any (see `gif`).
     pub(crate) gif: Option<GifRecording>,
-    /// Transform stack; the bottom entry is the zoom base matrix (see `transform`).
+    /// Whether sketch calls to `save_gif`/`save_gif_to` open files directly.
+    /// Native runners leave this `true`; sandboxed hosts disable it so live
+    /// previews do not write files to disk until explicit export.
+    pub(crate) gif_io_enabled: bool,
+    /// Most recent GIF configuration requested by the sketch (`save_gif` / `save_gif_to`).
+    pub(crate) requested_gif: Option<GifConfig>,
+    /// Transform stack; the bottom entry is the identity matrix (see `transform`).
     pub(crate) matrices: Vec<Mat3>,
     /// Canvas size in pixels (at most [`MAX_SIZE`]); identical to
     /// `width`/`height` and the GIF size.
@@ -82,6 +92,10 @@ pub struct Context {
     /// Set by the window runner when "s" is pressed: record the next frame
     /// into an active [`crate::gif::GifMode::OnKey`] GIF recording.
     pub(crate) gif_frame_requested: bool,
+    /// Optional base directory for resolving image paths (sandboxed host mode).
+    pub(crate) assets_dir: Option<PathBuf>,
+    /// Optional captured log buffer for `println()` (when `None`, prints to stdout).
+    pub(crate) captured_logs: Option<Vec<String>>,
     /// Image draws recorded this frame (`image`/`image_size`), path unresolved.
     pub(crate) image_draws: Vec<crate::image::ImageDraw>,
     /// Loaded image textures, indexed via `image_paths`.
@@ -97,7 +111,7 @@ pub struct Context {
 impl Context {
     /// New context with defaults: white fill, black 1 px stroke, white
     /// background, no zoom. Size is clamped to [`MAX_SIZE`].
-    pub(crate) fn new(width: u32, height: u32) -> Self {
+    pub fn new(width: u32, height: u32) -> Self {
         let canvas = (width.min(MAX_SIZE), height.min(MAX_SIZE));
         Context {
             width: canvas.0,
@@ -120,6 +134,8 @@ impl Context {
             fills: Vec::new(),
             strokes: Vec::new(),
             gif: None,
+            gif_io_enabled: true,
+            requested_gif: None,
             matrices: vec![IDENTITY],
             canvas,
             zoom_factor: 1.0,
@@ -128,6 +144,8 @@ impl Context {
             duration: None,
             dither: None,
             gif_frame_requested: false,
+            assets_dir: None,
+            captured_logs: None,
             image_draws: Vec::new(),
             images: Vec::new(),
             image_paths: std::collections::HashMap::new(),
@@ -146,7 +164,14 @@ impl Context {
     /// `draw` it prints once per frame — call it in `setup` or guard it with
     /// `frame_count`.
     pub fn println(&mut self, msg: impl std::fmt::Display) {
-        println!("{msg}");
+        if let Some(logs) = &mut self.captured_logs {
+            if logs.len() >= MAX_CAPTURED_LOGS {
+                logs.remove(0);
+            }
+            logs.push(msg.to_string());
+        } else {
+            println!("{msg}");
+        }
     }
 
     /// Set the sketch length in frames. Once `frame_count` reaches `frames`,
@@ -158,7 +183,7 @@ impl Context {
 
     /// Called by the runners after each frame count increment: if `dur()` was
     /// set and the length is reached, stop after the current frame.
-    pub(crate) fn check_duration(&mut self) {
+    pub fn check_duration(&mut self) {
         if let Some(n) = self.duration {
             if self.frame_count >= n {
                 self.should_exit = true;
@@ -181,8 +206,65 @@ impl Context {
         self.zoom_factor = factor.clamp(0.25, 64.0);
     }
 
+    /// Current canvas size in pixels (at most [`MAX_SIZE`] x [`MAX_SIZE`]).
+    pub fn canvas(&self) -> (u32, u32) {
+        self.canvas
+    }
+
+    /// Preview zoom factor set via [`Context::zoom`] (default 1.0).
+    pub fn zoom_factor(&self) -> f32 {
+        self.zoom_factor
+    }
+
+    /// Whether the sketch requested exit via [`Context::exit`] or reached [`Context::dur`].
+    pub fn should_exit(&self) -> bool {
+        self.should_exit
+    }
+
+    /// Configured sketch duration in frames (set via [`Context::dur`]), if any.
+    pub fn duration(&self) -> Option<u64> {
+        self.duration
+    }
+
+    /// Configured dithering algorithm and color count (set via [`Context::dither`]), if any.
+    pub fn dither_config(&self) -> Option<(DitherAlgorithm, u8)> {
+        self.dither
+    }
+
+    /// Set the sketch name used for auto-named GIF exports (`<name>-1.gif`, ...).
+    pub fn set_sketch_name(&mut self, name: impl Into<String>) {
+        self.sketch_name = name.into();
+    }
+
+    /// Configure a sandboxed base directory for resolving image paths.
+    pub fn set_assets_dir(&mut self, dir: impl Into<PathBuf>) {
+        self.assets_dir = Some(dir.into());
+    }
+
+    /// Enable or disable direct filesystem GIF writes from sketch `save_gif` /
+    /// `save_gif_to` calls. When disabled, calls still record [`Context::requested_gif`].
+    pub fn set_gif_io_enabled(&mut self, enabled: bool) {
+        self.gif_io_enabled = enabled;
+    }
+
+    /// Capture [`Context::println`] messages into an internal buffer instead of
+    /// writing directly to stdout.
+    pub fn enable_log_capture(&mut self) {
+        if self.captured_logs.is_none() {
+            self.captured_logs = Some(Vec::new());
+        }
+    }
+
+    /// Drain all captured [`Context::println`] messages (if log capture is enabled).
+    pub fn take_logs(&mut self) -> Vec<String> {
+        self.captured_logs
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
     /// Window size in physical pixels: canvas scaled by the zoom factor.
-    pub(crate) fn window_size(&self) -> (u32, u32) {
+    pub fn window_size(&self) -> (u32, u32) {
         (
             (self.canvas.0 as f32 * self.zoom_factor).round() as u32,
             (self.canvas.1 as f32 * self.zoom_factor).round() as u32,
@@ -190,7 +272,7 @@ impl Context {
     }
 
     /// Apply a size requested via `size()` (called by the runner after `setup`).
-    pub(crate) fn set_canvas(&mut self, w: u32, h: u32) {
+    pub fn set_canvas(&mut self, w: u32, h: u32) {
         self.canvas = (w.min(MAX_SIZE), h.min(MAX_SIZE));
         self.width = self.canvas.0;
         self.height = self.canvas.1;
@@ -198,8 +280,15 @@ impl Context {
     }
 
     /// Take the size requested via `size()`, if any.
-    pub(crate) fn take_pending_size(&mut self) -> Option<(u32, u32)> {
+    pub fn take_pending_size(&mut self) -> Option<(u32, u32)> {
         self.pending_size.take()
+    }
+
+    /// Apply any pending size requested via `size()` and return the applied size.
+    pub fn apply_pending_size(&mut self) -> Option<(u32, u32)> {
+        let size = self.take_pending_size()?;
+        self.set_canvas(size.0, size.1);
+        Some(self.canvas)
     }
 
     /// Store a physical window cursor position as canvas coordinates in
@@ -207,17 +296,22 @@ impl Context {
     /// `win_w`/`win_h` is the window's inner size in physical pixels; scaling
     /// by the actual window size (not the zoom factor) keeps the mapping
     /// correct on HiDPI displays.
-    pub(crate) fn set_mouse_physical(&mut self, px: f64, py: f64, win_w: u32, win_h: u32) {
+    pub fn set_mouse_physical(&mut self, px: f64, py: f64, win_w: u32, win_h: u32) {
         let sx = win_w as f64 / self.canvas.0.max(1) as f64;
         let sy = win_h as f64 / self.canvas.1.max(1) as f64;
         self.mouse_x = (px / sx) as f32;
         self.mouse_y = (py / sy) as f32;
     }
 
+    /// Loaded image textures cached on this context.
+    pub fn images(&self) -> &[crate::image::Image] {
+        &self.images
+    }
+
     /// Hand the recorded geometry to the renderer and reset for the next frame.
     /// Image draws are resolved to loaded textures here (lazy upload, needs the
     /// GPU device set by the runner).
-    pub(crate) fn take_commands(
+    pub fn take_commands(
         &mut self,
     ) -> (
         wgpu::Color,

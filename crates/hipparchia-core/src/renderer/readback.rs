@@ -6,18 +6,18 @@
 use super::pipeline::{Renderer, Vertex};
 
 /// Offscreen canvas target: RGBA8 texture + view + readback buffer.
-pub(crate) struct Offscreen {
+pub struct Offscreen {
     pub texture: wgpu::Texture,
     pub view: wgpu::TextureView,
     buffer: wgpu::Buffer,
     /// row stride of the readback buffer (256-byte aligned)
-    pub(crate) bytes_per_row: u32,
+    pub bytes_per_row: u32,
     size: (u32, u32),
 }
 
 impl Offscreen {
     /// Create the offscreen target for a canvas of `size` pixels.
-    pub(crate) fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
+    pub fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
         let (width, height) = size;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("hipparchia-offscreen-target"),
@@ -45,8 +45,13 @@ impl Offscreen {
         Offscreen { texture, view, buffer, bytes_per_row, size }
     }
 
-    /// Record the texture -> buffer copy into `encoder` (for GIF recording).
-    pub(crate) fn encode_copy(&self, encoder: &mut wgpu::CommandEncoder) {
+    /// Canvas dimensions of this offscreen target.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// Record the texture -> buffer copy into `encoder` (for readback / GIF recording).
+    pub fn encode_copy(&self, encoder: &mut wgpu::CommandEncoder) {
         let (width, height) = self.size;
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
@@ -69,7 +74,7 @@ impl Offscreen {
 
     /// Map the readback buffer (after the encoder was submitted) and return
     /// the tightly packed RGBA8 pixels.
-    pub(crate) fn map_readback(&self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
+    pub fn map_readback(&self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
         let (width, height) = self.size;
         // async callback + channel, then block the device until it fired
         let slice = self.buffer.slice(..);
@@ -100,7 +105,8 @@ impl Offscreen {
 
 /// Render one frame into a fresh offscreen target and read the pixels back.
 /// Used by the headless runner (`run_headless`).
-pub(crate) fn render_to_rgba(
+#[allow(clippy::too_many_arguments)]
+pub fn render_to_rgba(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     renderer: &Renderer,

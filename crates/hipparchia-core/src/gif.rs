@@ -1,17 +1,40 @@
 //! GIF recording on the [`Context`]: `save_gif`/`save_gif_to` start a recording,
 //! the runner feeds one RGBA frame at a time via `record_gif_frame`.
 
+use std::path::Path;
+
 use crate::context::Context;
 
 /// When GIF frames are recorded: every rendered frame, or only frames the user
 /// captures by pressing **s** in the sketch window.
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GifMode {
     /// Record every frame (the default).
-    EveryFrame,
+    EveryFrame = 0,
     /// Record only when the user presses "s" in the sketch window. Headless
     /// runs have no keyboard, so they fall back to recording every frame.
-    OnKey,
+    OnKey = 1,
+}
+
+impl GifMode {
+    /// Decode from the stable ABI discriminant.
+    pub fn from_u32(v: u32) -> Option<Self> {
+        match v {
+            0 => Some(GifMode::EveryFrame),
+            1 => Some(GifMode::OnKey),
+            _ => None,
+        }
+    }
+}
+
+/// GIF export parameters requested by a sketch via [`Context::save_gif`] or
+/// [`Context::save_gif_to`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GifConfig {
+    pub fps: u16,
+    pub frames: u64,
+    pub mode: GifMode,
 }
 
 /// State of an active GIF recording started with [`Context::save_gif`].
@@ -43,6 +66,14 @@ impl Context {
     /// every rendered frame; [`GifMode::OnKey`] records a frame only when the
     /// user presses "s" in the sketch window (headless runs record every frame).
     pub fn save_gif(&mut self, fps: u16, frames: u64, mode: GifMode) {
+        self.requested_gif = Some(GifConfig {
+            fps: fps.max(1),
+            frames,
+            mode,
+        });
+        if !self.gif_io_enabled {
+            return;
+        }
         let path = next_gif_path_in(".", &self.sketch_name);
         if let Err(e) = self.save_gif_to(&path, fps, frames, mode) {
             eprintln!("save_gif: {e}");
@@ -51,9 +82,29 @@ impl Context {
 
     /// Like [`Context::save_gif`], but with an explicit output path.
     pub fn save_gif_to(&mut self, path: &str, fps: u16, frames: u64, mode: GifMode) -> std::io::Result<()> {
+        self.requested_gif = Some(GifConfig {
+            fps: fps.max(1),
+            frames,
+            mode,
+        });
+        if !self.gif_io_enabled {
+            return Ok(());
+        }
+        self.start_gif_recording(Path::new(path), fps, frames, mode)
+    }
+
+    /// Start a host-authorized GIF recording to `path` regardless of
+    /// [`Context::set_gif_io_enabled`].
+    pub fn start_gif_recording(
+        &mut self,
+        path: &Path,
+        fps: u16,
+        frames: u64,
+        mode: GifMode,
+    ) -> std::io::Result<()> {
         let file = std::fs::File::create(path)?;
         self.gif = Some(GifRecording {
-            path: path.to_string(),
+            path: path.to_string_lossy().into_owned(),
             fps: fps.max(1),
             remaining: frames,
             mode,
@@ -63,34 +114,39 @@ impl Context {
         Ok(())
     }
 
+    /// Most recent GIF configuration requested by the sketch, if any.
+    pub fn requested_gif(&self) -> Option<GifConfig> {
+        self.requested_gif
+    }
+
     /// Whether a GIF recording is currently active.
     pub fn is_recording_gif(&self) -> bool {
         self.gif.is_some()
     }
 
-    pub(crate) fn gif_path(&self) -> Option<String> {
+    pub fn gif_path(&self) -> Option<String> {
         self.gif.as_ref().map(|g| g.path.clone())
     }
 
     /// The recording mode of the active GIF recording, if any.
-    pub(crate) fn gif_mode(&self) -> Option<GifMode> {
+    pub fn gif_mode(&self) -> Option<GifMode> {
         self.gif.as_ref().map(|g| g.mode)
     }
 
     /// Mark that the user pressed "s": the next rendered frame is recorded
     /// (only relevant for [`GifMode::OnKey`] recordings).
-    pub(crate) fn request_gif_frame(&mut self) {
+    pub fn request_gif_frame(&mut self) {
         self.gif_frame_requested = true;
     }
 
     /// Take (and clear) a pending "s" key frame request.
-    pub(crate) fn take_gif_frame_request(&mut self) -> bool {
+    pub fn take_gif_frame_request(&mut self) -> bool {
         std::mem::take(&mut self.gif_frame_requested)
     }
 
     /// Encode one rendered frame (RGBA8) into the GIF. Returns `true` when the
     /// last frame was written and the file is finished.
-    pub(crate) fn record_gif_frame(&mut self, width: u32, height: u32, rgba: &[u8]) -> bool {
+    pub fn record_gif_frame(&mut self, width: u32, height: u32, rgba: &[u8]) -> bool {
         if self.gif.is_none() {
             return false;
         }

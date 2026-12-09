@@ -306,6 +306,7 @@ impl Renderer {
     /// Record one frame into `encoder`: clear `view` with `clear`, then draw
     /// `fills` and `strokes` (both triangle lists) with the shared pipeline.
     /// `size` is the canvas size in pixels, uploaded as the resolution uniform.
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &self,
         device: &wgpu::Device,

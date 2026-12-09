@@ -10,30 +10,58 @@ use crate::Context;
 
 /// How [`Context::rect`] / [`Context::square`] interpret their arguments.
 /// Default: [`RectMode::Corner`] (the Processing default).
+#[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RectMode {
     /// `(x, y)` is the top-left corner, `w`/`h` are width/height.
-    Corner,
+    Corner = 0,
     /// `(x, y)` is the top-left corner, `(w, h)` is the bottom-right corner.
-    Corners,
+    Corners = 1,
     /// `(x, y)` is the center, `w`/`h` are width/height.
-    Center,
+    Center = 2,
     /// `(x, y)` is the center, `w`/`h` are half the width/height (radii).
-    Radius,
+    Radius = 3,
+}
+
+impl RectMode {
+    /// Decode from the stable ABI discriminant.
+    pub fn from_u32(v: u32) -> Option<Self> {
+        match v {
+            0 => Some(RectMode::Corner),
+            1 => Some(RectMode::Corners),
+            2 => Some(RectMode::Center),
+            3 => Some(RectMode::Radius),
+            _ => None,
+        }
+    }
 }
 
 /// How [`Context::ellipse`] / [`Context::circle`] interpret their arguments.
 /// Default: [`EllipseMode::Center`] (the Processing default).
+#[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EllipseMode {
     /// `(x, y)` is the center, `w`/`h` are the diameters.
-    Center,
+    Center = 0,
     /// `(x, y)` is the center, `w`/`h` are the radii.
-    Radius,
+    Radius = 1,
     /// `(x, y)` is the top-left corner of the bounding box, `w`/`h` diameters.
-    Corner,
+    Corner = 2,
     /// `(x, y)` and `(w, h)` are opposite corners of the bounding box.
-    Corners,
+    Corners = 3,
+}
+
+impl EllipseMode {
+    /// Decode from the stable ABI discriminant.
+    pub fn from_u32(v: u32) -> Option<Self> {
+        match v {
+            0 => Some(EllipseMode::Center),
+            1 => Some(EllipseMode::Radius),
+            2 => Some(EllipseMode::Corner),
+            3 => Some(EllipseMode::Corners),
+            _ => None,
+        }
+    }
 }
 
 /// Normalize `rect()`/`square()` arguments to the internal form:
