@@ -372,6 +372,9 @@ impl Renderer {
             pass.set_pipeline(&self.image_pipeline);
             for draw in images {
                 let img = &image_assets[draw.image];
+                let Some(gpu) = &img.gpu else {
+                    continue;
+                };
                 let c = draw.corners;
                 let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
                 let verts = [
@@ -393,11 +396,11 @@ impl Renderer {
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&img.view),
+                            resource: wgpu::BindingResource::TextureView(&gpu.view),
                         },
                         wgpu::BindGroupEntry {
                             binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&img.sampler),
+                            resource: wgpu::BindingResource::Sampler(&gpu.sampler),
                         },
                     ],
                 });

@@ -1,6 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+fn gpu_test_lock() -> MutexGuard<'static, ()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
 
 use hipparchia_core::prelude::*;
 use hipparchia_core::renderer::{create_device, render_to_rgba, Renderer};
@@ -207,6 +214,7 @@ impl Sketch for NativeTransform {
 fn wasm_example_dither_matches_native_frames_and_gif() {
     let root = repo_root();
     let wasm = compile_wasm_sketch(&root.join("examples/dither.rs"), "hipparchia", "dither");
+    let _gpu = gpu_test_lock();
     let mut runner = SketchRunner::new(&wasm, &root).expect("failed to load dither wasm");
     runner.setup().expect("setup failed");
 
@@ -245,6 +253,7 @@ fn wasm_example_dither_matches_native_frames_and_gif() {
 fn wasm_example_ref_image_matches_native_frames_and_gif() {
     let root = repo_root();
     let wasm = compile_wasm_sketch(&root.join("examples/ref_image.rs"), "hipparchia", "ref_image");
+    let _gpu = gpu_test_lock();
 
     let img_abs = root.join("examples/img/hipparchia.png");
     let native_frames = render_native_frames(
@@ -301,6 +310,7 @@ fn wasm_example_ref_image_matches_native_frames_and_gif() {
 fn wasm_example_transform_matches_native_frames() {
     let root = repo_root();
     let wasm = compile_wasm_sketch(&root.join("examples/transform.rs"), "hipparchia", "transform");
+    let _gpu = gpu_test_lock();
     let mut runner = SketchRunner::new(&wasm, &root).expect("failed to load transform wasm");
     runner.setup().expect("setup failed");
     assert_eq!(runner.target_fps(), 30);
@@ -350,6 +360,7 @@ fn main() {
 }
 "#;
     let wasm = compile_inline_wasm(code, "hipparchia_sketch", "interactive");
+    let _gpu = gpu_test_lock();
     let mut runner = SketchRunner::new(&wasm, repo_root()).expect("failed to load");
     runner.setup().expect("setup failed");
 
@@ -383,6 +394,7 @@ impl Sketch for BadSetup {
 fn main() { hipparchia_sketch::run(BadSetup); }
 "#;
     let wasm = compile_inline_wasm(panic_setup, "hipparchia_sketch", "panic-setup");
+    let _gpu = gpu_test_lock();
     let mut runner = SketchRunner::new(&wasm, repo_root()).expect("instantiate ok");
     let err = runner.setup().expect_err("setup should fail");
     match err {
@@ -433,6 +445,7 @@ impl Sketch for Hang {
 fn main() { hipparchia_sketch::run(Hang); }
 "#;
     let wasm = compile_inline_wasm(infinite_draw, "hipparchia_sketch", "hang-draw");
+    let _gpu = gpu_test_lock();
     let mut runner = SketchRunner::new(&wasm, repo_root()).expect("instantiate ok");
     runner.set_fuel_limit(1_000_000);
     runner.setup().expect("setup ok");
@@ -445,6 +458,7 @@ fn main() { hipparchia_sketch::run(Hang); }
 
 #[test]
 fn invalid_wasm_missing_exports_and_oob_guest_memory_fail_safely() {
+    let _gpu = gpu_test_lock();
     // 1) Invalid wasm bytes
     let err = SketchRunner::new(b"not valid wasm", repo_root())
         .err()
@@ -476,4 +490,41 @@ fn invalid_wasm_missing_exports_and_oob_guest_memory_fail_safely() {
     runner.setup().expect("setup ok");
     let err = runner.step().expect_err("oob pointer should trap");
     assert!(matches!(err, SketchError::Trap(_)));
+}
+
+#[test]
+fn web_demo_sketches_run_in_native_host() {
+    let _gpu = gpu_test_lock();
+    let sketches_dir = repo_root().join("web/demo/sketches");
+    let dump_dir = std::env::var_os("HIPPARCHIA_DUMP_NATIVE_FRAMES_DIR").map(PathBuf::from);
+    if let Some(dir) = &dump_dir {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+
+    let cases: &[(&str, u64)] = &[
+        ("circular_spiral", 7),
+        ("dither", 15),
+        ("ref_highlight", 1),
+        ("invert_circle", 15),
+        ("invert_circle", 95),
+        ("ref_image", 15),
+    ];
+
+    for &(name, target_frame) in cases {
+        let wasm_path = sketches_dir.join(format!("{name}.wasm"));
+        let wasm_bytes = std::fs::read(&wasm_path)
+            .unwrap_or_else(|e| panic!("missing web demo sketch {}: {e}", wasm_path.display()));
+        let mut runner = SketchRunner::new(&wasm_bytes, repo_root())
+            .unwrap_or_else(|e| panic!("native host failed to load {name}.wasm: {e}"));
+        runner.setup().expect("setup ok");
+        for _ in 0..target_frame {
+            runner.step().expect("step ok");
+        }
+        let frame = runner.frame();
+        assert_eq!((frame.width, frame.height), (128, 128), "{name}");
+        assert_eq!(frame.rgba.len(), 128 * 128 * 4, "{name}");
+        if let Some(dir) = &dump_dir {
+            std::fs::write(dir.join(format!("{name}@{target_frame}.rgba")), frame.rgba).unwrap();
+        }
+    }
 }

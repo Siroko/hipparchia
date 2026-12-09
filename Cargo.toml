@@ -5,6 +5,7 @@ members = [
     "crates/hipparchia-sketch",
     "crates/hipparchia-host",
     "crates/hipparchia-editor",
+    "crates/hipparchia-wasm",
 ]
 resolver = "2"
 

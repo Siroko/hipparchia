@@ -12,14 +12,36 @@ thread_local! {
     static STATE: Cell<u64> = Cell::new(seed());
 }
 
-/// Non-zero seed from the system clock.
+/// Non-zero seed from the system clock (or browser clock on wasm32).
 fn seed() -> u64 {
-    let nanos = std::time::SystemTime::now()
+    #[cfg(not(target_arch = "wasm32"))]
+    let raw = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0);
-    let s = nanos ^ 0x9E37_79B9_7F4A_7C15;
+
+    #[cfg(target_arch = "wasm32")]
+    let raw = {
+        let ms = js_sys::Date::now();
+        let bits = ms.to_bits();
+        bits ^ (ms as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+    };
+
+    let s = raw ^ 0x9E37_79B9_7F4A_7C15;
     if s == 0 { 1 } else { s }
+}
+
+/// Explicitly seed the thread-local PRNG (zero is remapped to 1).
+pub fn seed_random(seed: u64) {
+    STATE.with(|s| {
+        s.set(if seed == 0 { 1 } else { seed });
+    });
+}
+
+/// Generate a fresh non-zero 64-bit seed suitable for initializing guest PRNGs.
+pub fn next_seed() -> u64 {
+    let v = next_u64();
+    if v == 0 { 1 } else { v }
 }
 
 /// Next xorshift64* step.

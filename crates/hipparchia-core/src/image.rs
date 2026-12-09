@@ -7,18 +7,90 @@
 //! render between fills and strokes, transformed by the current matrix like
 //! any other shape.
 
-use std::path::{Component, Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::{Component, PathBuf};
+use std::path::Path;
 
 use crate::context::Context;
 
-/// A loaded image: wgpu texture (kept alive here) plus view and sampler.
-pub struct Image {
-    pub width: u32,
-    pub height: u32,
+/// GPU texture resources for a loaded [`Image`], uploaded lazily when a GPU
+/// device is attached to [`Context`].
+pub struct GpuImage {
     #[allow(dead_code)]
     texture: wgpu::Texture,
     pub view: wgpu::TextureView,
     pub sampler: wgpu::Sampler,
+}
+
+/// A loaded image: decoded grayscale-quantized RGBA8 pixels (used by both CPU
+/// fallback rendering and lazy GPU upload) plus optional GPU texture resources.
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+    pub gpu: Option<GpuImage>,
+}
+
+/// Convert RGBA8 pixels in place to black & white: Rec. 601 luma quantized to
+/// the 128 gray levels, expanded back to a byte exactly like gray level `g`
+/// renders (`g / 127`); alpha is preserved.
+pub(crate) fn quantize_rgba_to_gray(rgba: &mut [u8]) {
+    for p in rgba.as_chunks_mut::<4>().0 {
+        let luma = 0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32;
+        let level = ((luma * 127.0 / 255.0).round() as u32).min(127);
+        let v = ((level * 255 + 63) / 127) as u8;
+        p[0] = v;
+        p[1] = v;
+        p[2] = v;
+    }
+}
+
+fn upload_gpu_image(device: &wgpu::Device, queue: &wgpu::Queue, w: u32, h: u32, rgba: &[u8]) -> GpuImage {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("hipparchia-image"),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        rgba,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(w * 4),
+            rows_per_image: Some(h),
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("hipparchia-image-sampler"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
+    GpuImage {
+        texture,
+        view,
+        sampler,
+    }
 }
 
 /// One recorded image draw: source path + the four canvas-space corners
@@ -38,6 +110,7 @@ pub struct ResolvedImageDraw {
 impl Context {
     /// Resolve `path` against `assets_dir` when sandboxed, or return it as-is
     /// when running natively (`assets_dir` is `None`).
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn resolve_image_path(&self, path: &str) -> Option<PathBuf> {
         let Some(base) = &self.assets_dir else {
             return Some(PathBuf::from(path));
@@ -104,18 +177,63 @@ impl Context {
         if let Some(d) = self.image_dims.get(path) {
             return *d;
         }
-        let d = match self.resolve_image_path(path) {
-            Some(resolved) => match image::image_dimensions(&resolved) {
-                Ok(d) => Some(d),
-                Err(e) => {
-                    eprintln!("image: cannot read {path}: {e}");
-                    None
+        #[cfg(target_arch = "wasm32")]
+        {
+            if let Some(name) = Path::new(path).file_name().and_then(|n| n.to_str()) {
+                if let Some(&d) = self.image_dims.get(name) {
+                    return d;
                 }
-            },
-            None => None,
+            }
+            eprintln!("image: {path} was not registered in memory");
+            None
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let d = match self.resolve_image_path(path) {
+                Some(resolved) => match image::image_dimensions(&resolved) {
+                    Ok(d) => Some(d),
+                    Err(e) => {
+                        eprintln!("image: cannot read {path}: {e}");
+                        None
+                    }
+                },
+                None => None,
+            };
+            self.image_dims.insert(path.to_string(), d);
+            d
+        }
+    }
+
+    /// Register an image from encoded bytes (PNG, JPEG, GIF, WebP, ...) under
+    /// `path` so subsequent `image(path, ...)` / `image_size(path, ...)` calls
+    /// resolve in memory without touching the filesystem (required in browser/wasm).
+    /// Returns the decoded `(width, height)` in pixels.
+    pub fn register_image_bytes(&mut self, path: &str, bytes: &[u8]) -> Result<(u32, u32), String> {
+        let mut rgba = image::load_from_memory(bytes)
+            .map_err(|e| format!("cannot decode image {path}: {e}"))?
+            .to_rgba8();
+        let (w, h) = (rgba.width(), rgba.height());
+        quantize_rgba_to_gray(rgba.as_mut());
+        let raw = rgba.into_raw();
+        let gpu = self
+            .gpu
+            .as_ref()
+            .map(|(device, queue)| upload_gpu_image(device, queue, w, h, &raw));
+        let entry = Image {
+            width: w,
+            height: h,
+            rgba: raw,
+            gpu,
         };
-        self.image_dims.insert(path.to_string(), d);
-        d
+        if let Some(&idx) = self.image_paths.get(path) {
+            self.images[idx] = entry;
+        } else {
+            let idx = self.images.len();
+            self.images.push(entry);
+            self.image_paths.insert(path.to_string(), idx);
+        }
+        self.image_dims.insert(path.to_string(), Some((w, h)));
+        Ok((w, h))
     }
 
     /// Called by the runners once the GPU device exists.
@@ -124,82 +242,61 @@ impl Context {
     }
 
     /// Decode + upload the image at `path` (once per path) and return its
-    /// cache index. Called from `take_commands` when the device is ready.
+    /// cache index. Called from `take_commands` when rendering.
     fn ensure_image(&mut self, path: &str) -> Option<usize> {
         if let Some(&i) = self.image_paths.get(path) {
+            if self.images[i].gpu.is_none() {
+                if let Some((device, queue)) = &self.gpu {
+                    let img = &mut self.images[i];
+                    img.gpu = Some(upload_gpu_image(device, queue, img.width, img.height, &img.rgba));
+                }
+            }
             return Some(i);
         }
-        let (device, queue) = self.gpu.clone()?;
-        let resolved = self.resolve_image_path(path)?;
-        let mut rgba = match image::open(&resolved) {
-            Ok(img) => img.to_rgba8(),
-            Err(e) => {
-                eprintln!("image: cannot decode {path}: {e}");
-                return None;
+        #[cfg(target_arch = "wasm32")]
+        {
+            if let Some(name) = Path::new(path).file_name().and_then(|n| n.to_str()) {
+                if let Some(&i) = self.image_paths.get(name) {
+                    if self.images[i].gpu.is_none() {
+                        if let Some((device, queue)) = &self.gpu {
+                            let img = &mut self.images[i];
+                            img.gpu =
+                                Some(upload_gpu_image(device, queue, img.width, img.height, &img.rgba));
+                        }
+                    }
+                    return Some(i);
+                }
             }
-        };
-        // black & white: luma (Rec. 601) quantized to the 128 gray levels,
-        // expanded back to a byte exactly like gray level g renders (g/127);
-        // alpha is preserved
-        for p in rgba.pixels_mut() {
-            let luma = 0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32;
-            let level = ((luma * 127.0 / 255.0).round() as u32).min(127);
-            let v = ((level * 255 + 63) / 127) as u8;
-            p[0] = v;
-            p[1] = v;
-            p[2] = v;
+            eprintln!("image: {path} was not registered in memory on wasm32");
+            None
         }
-        let (w, h) = (rgba.width(), rgba.height());
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("hipparchia-image"),
-            size: wgpu::Extent3d {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let resolved = self.resolve_image_path(path)?;
+            let mut rgba = match image::open(&resolved) {
+                Ok(img) => img.to_rgba8(),
+                Err(e) => {
+                    eprintln!("image: cannot decode {path}: {e}");
+                    return None;
+                }
+            };
+            quantize_rgba_to_gray(rgba.as_mut());
+            let (w, h) = (rgba.width(), rgba.height());
+            let raw = rgba.into_raw();
+            let gpu = self
+                .gpu
+                .as_ref()
+                .map(|(device, queue)| upload_gpu_image(device, queue, w, h, &raw));
+            let idx = self.images.len();
+            self.images.push(Image {
                 width: w,
                 height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            rgba.as_raw(),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(w * 4),
-                rows_per_image: Some(h),
-            },
-            wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-        );
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("hipparchia-image-sampler"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
-        let idx = self.images.len();
-        self.images.push(Image {
-            width: w,
-            height: h,
-            texture,
-            view,
-            sampler,
-        });
-        self.image_paths.insert(path.to_string(), idx);
-        Some(idx)
+                rgba: raw,
+                gpu,
+            });
+            self.image_paths.insert(path.to_string(), idx);
+            Some(idx)
+        }
     }
 
     /// Resolve all recorded image draws to cached images (loading textures on
@@ -225,7 +322,13 @@ mod tests {
 
     /// Write a tiny 4x4 PNG of a known color into a temp dir, return its path.
     fn write_test_png() -> (PathBuf, String) {
-        let dir = std::env::temp_dir().join(format!("hipparchia-img-test-{}", std::process::id()));
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "hipparchia-img-test-{}-{id}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("test.png");
         let mut buf = image::RgbaImage::new(4, 4);
@@ -270,17 +373,18 @@ mod tests {
     #[test]
     fn resolve_loads_texture_once_device_is_set() {
         let (_dir, path) = write_test_png();
-        let mut h = Context::new(128, 128);
-        h.image(&path, 0.0, 0.0);
-        h.image(&path, 32.0, 32.0); // same path twice
-        let (device, queue) = crate::renderer::create_device().unwrap();
-        h.set_gpu(device, queue);
-        let draws = h.resolve_image_draws();
-        assert_eq!(draws.len(), 2);
-        assert_eq!(draws[0].image, draws[1].image); // cached, same index
-        assert_eq!(h.images.len(), 1);
-        assert_eq!((h.images[0].width, h.images[0].height), (4, 4));
-        assert!(h.image_draws.is_empty());
+        crate::renderer::with_test_device(|device, queue| {
+            let mut h = Context::new(128, 128);
+            h.image(&path, 0.0, 0.0);
+            h.image(&path, 32.0, 32.0); // same path twice
+            h.set_gpu(device.clone(), queue.clone());
+            let draws = h.resolve_image_draws();
+            assert_eq!(draws.len(), 2);
+            assert_eq!(draws[0].image, draws[1].image); // cached, same index
+            assert_eq!(h.images.len(), 1);
+            assert_eq!((h.images[0].width, h.images[0].height), (4, 4));
+            assert!(h.image_draws.is_empty());
+        });
     }
 
     #[test]
