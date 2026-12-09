@@ -35,7 +35,7 @@ pub struct Image {
 /// the 128 gray levels, expanded back to a byte exactly like gray level `g`
 /// renders (`g / 127`); alpha is preserved.
 pub(crate) fn quantize_rgba_to_gray(rgba: &mut [u8]) {
-    for p in rgba.chunks_exact_mut(4) {
+    for p in rgba.as_chunks_mut::<4>().0 {
         let luma = 0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32;
         let level = ((luma * 127.0 / 255.0).round() as u32).min(127);
         let v = ((level * 255 + 63) / 127) as u8;

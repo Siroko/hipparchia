@@ -52,7 +52,7 @@ fn rasterize_solid_triangles(buf: &mut [u8], width: u32, height: u32, verts: &[V
     let h_i64 = height as i64;
     let w_usize = width as usize;
 
-    for tri in verts.chunks_exact(3) {
+    for tri in verts.as_chunks::<3>().0 {
         let v0 = tri[0];
         let mut v1 = tri[1];
         let mut v2 = tri[2];
@@ -301,8 +301,8 @@ pub fn render_to_rgba_cpu(
         float_to_unorm8(clear.a as f32),
     ];
     let mut buf = vec![0u8; pixel_count * 4];
-    for px in buf.chunks_exact_mut(4) {
-        px.copy_from_slice(&clear_rgba);
+    for px in buf.as_chunks_mut::<4>().0 {
+        *px = clear_rgba;
     }
 
     rasterize_solid_triangles(&mut buf, width, height, fills);
@@ -400,8 +400,10 @@ mod tests {
             h.circle(64.0, 64.0, 30.0);
         });
         let mismatches = gpu
-            .chunks_exact(4)
-            .zip(cpu.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(cpu.as_chunks::<4>().0)
             .filter(|(a, b)| a != b)
             .count();
         assert_eq!(mismatches, 0, "gradient + circle + Floyd dither mismatch count: {mismatches}");
@@ -430,8 +432,10 @@ mod tests {
         });
         let total = 128 * 128;
         let mismatches = gpu
-            .chunks_exact(4)
-            .zip(cpu.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(cpu.as_chunks::<4>().0)
             .filter(|(a, b)| a != b)
             .count();
         // Allow at most tiny subpixel tie-breaking differences on rotated edges,
