@@ -44,8 +44,13 @@ pub async fn create_device_async() -> Result<(wgpu::Device, wgpu::Queue), String
         return Err("browser WebGPU (navigator.gpu) is not available".to_string());
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    let instance = {
+        static INSTANCE: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+        INSTANCE.get_or_init(|| wgpu::Instance::new(&wgpu::InstanceDescriptor::default()))
+    };
+    #[cfg(target_arch = "wasm32")]
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        #[cfg(target_arch = "wasm32")]
         backends: wgpu::Backends::BROWSER_WEBGPU,
         ..Default::default()
     });
@@ -90,6 +95,30 @@ pub async fn create_device_async() -> Result<(wgpu::Device, wgpu::Queue), String
 #[cfg(not(target_arch = "wasm32"))]
 pub fn create_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
     pollster::block_on(create_device_async())
+}
+
+/// Serialize GPU test execution in `hipparchia-core` so software Vulkan
+/// drivers (Mesa lavapipe/llvmpipe in CI) do not race concurrent device
+/// creation/teardown across Rust test threads.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn gpu_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    use std::sync::{Mutex, OnceLock};
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// Run a test closure with a shared headless GPU device/queue under
+/// [`gpu_test_lock`].
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn with_test_device<R>(f: impl FnOnce(&wgpu::Device, &wgpu::Queue) -> R) -> R {
+    use std::sync::OnceLock;
+    let _guard = gpu_test_lock();
+    static GPU: OnceLock<(wgpu::Device, wgpu::Queue)> = OnceLock::new();
+    let (device, queue) =
+        GPU.get_or_init(|| create_device().expect("GPU adapter required for hipparchia-core tests"));
+    f(device, queue)
 }
 
 /// Print every uncaptured wgpu error (validation, out-of-memory, internal) to

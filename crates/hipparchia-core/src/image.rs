@@ -367,17 +367,18 @@ mod tests {
     #[test]
     fn resolve_loads_texture_once_device_is_set() {
         let (_dir, path) = write_test_png();
-        let mut h = Context::new(128, 128);
-        h.image(&path, 0.0, 0.0);
-        h.image(&path, 32.0, 32.0); // same path twice
-        let (device, queue) = crate::renderer::create_device().unwrap();
-        h.set_gpu(device, queue);
-        let draws = h.resolve_image_draws();
-        assert_eq!(draws.len(), 2);
-        assert_eq!(draws[0].image, draws[1].image); // cached, same index
-        assert_eq!(h.images.len(), 1);
-        assert_eq!((h.images[0].width, h.images[0].height), (4, 4));
-        assert!(h.image_draws.is_empty());
+        crate::renderer::with_test_device(|device, queue| {
+            let mut h = Context::new(128, 128);
+            h.image(&path, 0.0, 0.0);
+            h.image(&path, 32.0, 32.0); // same path twice
+            h.set_gpu(device.clone(), queue.clone());
+            let draws = h.resolve_image_draws();
+            assert_eq!(draws.len(), 2);
+            assert_eq!(draws[0].image, draws[1].image); // cached, same index
+            assert_eq!(h.images.len(), 1);
+            assert_eq!((h.images[0].width, h.images[0].height), (4, 4));
+            assert!(h.image_draws.is_empty());
+        });
     }
 
     #[test]

@@ -153,6 +153,7 @@ mod tests {
 
     #[test]
     fn headless_run_records_gif() {
+        let _gpu = renderer::gpu_test_lock();
         let dir = std::env::temp_dir().join(format!("hipparchia-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("test.gif");
@@ -181,6 +182,7 @@ mod tests {
 
     #[test]
     fn dur_stops_headless_run_after_n_frames() {
+        let _gpu = renderer::gpu_test_lock();
         let dir = std::env::temp_dir().join(format!("hipparchia-dur-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("dur.gif");
@@ -208,33 +210,34 @@ mod tests {
 
     #[test]
     fn highlight_renders_as_pure_00ff00() {
-        let (device, queue) = renderer::create_device().expect("no GPU adapter");
-        let mut h = Context::new(32, 32);
-        let mut sketch = GreenSketch;
-        sketch.setup(&mut h);
-        h.apply_pending_size();
-        let (cw, ch) = h.canvas();
-        let renderer = renderer::Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
-        h.frame_count = 1;
-        sketch.draw(&mut h);
-        let (clear, fills, strokes, image_draws) = h.take_commands();
-        let rgba = renderer::render_to_rgba(
-            &device,
-            &queue,
-            &renderer,
-            (cw, ch),
-            clear,
-            &fills,
-            &strokes,
-            &image_draws,
-            h.images(),
-        )
-        .expect("render failed");
-        // pixel inside the green rect -> #00ff00
-        let i = (16 * cw + 16) as usize * 4;
-        assert_eq!(&rgba[i..i + 4], &[0, 255, 0, 255]);
-        // background pixel -> black
-        assert_eq!(&rgba[0..4], &[0, 0, 0, 255]);
+        renderer::with_test_device(|device, queue| {
+            let mut h = Context::new(32, 32);
+            let mut sketch = GreenSketch;
+            sketch.setup(&mut h);
+            h.apply_pending_size();
+            let (cw, ch) = h.canvas();
+            let renderer = renderer::Renderer::new(device, wgpu::TextureFormat::Rgba8Unorm);
+            h.frame_count = 1;
+            sketch.draw(&mut h);
+            let (clear, fills, strokes, image_draws) = h.take_commands();
+            let rgba = renderer::render_to_rgba(
+                device,
+                queue,
+                &renderer,
+                (cw, ch),
+                clear,
+                &fills,
+                &strokes,
+                &image_draws,
+                h.images(),
+            )
+            .expect("render failed");
+            // pixel inside the green rect -> #00ff00
+            let i = (16 * cw + 16) as usize * 4;
+            assert_eq!(&rgba[i..i + 4], &[0, 255, 0, 255]);
+            // background pixel -> black
+            assert_eq!(&rgba[0..4], &[0, 0, 0, 255]);
+        });
     }
 
     struct ImageSketch {
@@ -263,37 +266,38 @@ mod tests {
         }
         buf.save(&png).unwrap();
 
-        let (device, queue) = renderer::create_device().expect("no GPU adapter");
-        let mut h = Context::new(32, 32);
-        let mut sketch = ImageSketch {
-            png: png.to_str().unwrap().to_string(),
-        };
-        h.set_gpu(device.clone(), queue.clone());
-        sketch.setup(&mut h);
-        h.apply_pending_size();
-        let (cw, ch) = h.canvas();
-        let renderer = renderer::Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
-        h.frame_count = 1;
-        sketch.draw(&mut h);
-        let (clear, fills, strokes, image_draws) = h.take_commands();
-        let rgba = renderer::render_to_rgba(
-            &device,
-            &queue,
-            &renderer,
-            (cw, ch),
-            clear,
-            &fills,
-            &strokes,
-            &image_draws,
-            h.images(),
-        )
-        .expect("render failed");
-        // pixel inside the drawn image (8..12) -> the PNG converted to gray:
-        // luma(10,200,30) = 123.81 -> level 62 -> byte 124, achromatic
-        let i = (10 * cw + 10) as usize * 4;
-        assert_eq!(&rgba[i..i + 4], &[124, 124, 124, 255]);
-        // background pixel -> black
-        assert_eq!(&rgba[0..4], &[0, 0, 0, 255]);
+        renderer::with_test_device(|device, queue| {
+            let mut h = Context::new(32, 32);
+            let mut sketch = ImageSketch {
+                png: png.to_str().unwrap().to_string(),
+            };
+            h.set_gpu(device.clone(), queue.clone());
+            sketch.setup(&mut h);
+            h.apply_pending_size();
+            let (cw, ch) = h.canvas();
+            let renderer = renderer::Renderer::new(device, wgpu::TextureFormat::Rgba8Unorm);
+            h.frame_count = 1;
+            sketch.draw(&mut h);
+            let (clear, fills, strokes, image_draws) = h.take_commands();
+            let rgba = renderer::render_to_rgba(
+                device,
+                queue,
+                &renderer,
+                (cw, ch),
+                clear,
+                &fills,
+                &strokes,
+                &image_draws,
+                h.images(),
+            )
+            .expect("render failed");
+            // pixel inside the drawn image (8..12) -> the PNG converted to gray:
+            // luma(10,200,30) = 123.81 -> level 62 -> byte 124, achromatic
+            let i = (10 * cw + 10) as usize * 4;
+            assert_eq!(&rgba[i..i + 4], &[124, 124, 124, 255]);
+            // background pixel -> black
+            assert_eq!(&rgba[0..4], &[0, 0, 0, 255]);
+        });
         std::fs::remove_dir_all(&dir).ok();
     }
 }

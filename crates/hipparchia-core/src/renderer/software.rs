@@ -335,40 +335,41 @@ pub fn render_to_rgba_cpu(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::{create_device, render_to_rgba, Renderer};
+    use crate::renderer::{render_to_rgba, with_test_device, Renderer};
     use crate::{Context, DitherAlgorithm, HighlightColor};
 
     fn render_both(mut setup_and_draw: impl FnMut(&mut Context)) -> (Vec<u8>, Vec<u8>) {
-        let (device, queue) = create_device().expect("GPU adapter required for parity test");
-        let mut h = Context::new(128, 128);
-        h.set_gpu(device.clone(), queue.clone());
-        setup_and_draw(&mut h);
-        h.apply_pending_size();
-        let (cw, ch) = h.canvas();
-        let dither_cfg = h.dither_config();
-        let (clear, fills, strokes, image_draws) = h.take_commands();
-        let renderer = Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        with_test_device(|device, queue| {
+            let mut h = Context::new(128, 128);
+            h.set_gpu(device.clone(), queue.clone());
+            setup_and_draw(&mut h);
+            h.apply_pending_size();
+            let (cw, ch) = h.canvas();
+            let dither_cfg = h.dither_config();
+            let (clear, fills, strokes, image_draws) = h.take_commands();
+            let renderer = Renderer::new(device, wgpu::TextureFormat::Rgba8Unorm);
 
-        let mut gpu = render_to_rgba(
-            &device,
-            &queue,
-            &renderer,
-            (cw, ch),
-            clear,
-            &fills,
-            &strokes,
-            &image_draws,
-            h.images(),
-        )
-        .expect("GPU render failed");
-        let mut cpu =
-            render_to_rgba_cpu((cw, ch), clear, &fills, &strokes, &image_draws, h.images());
+            let mut gpu = render_to_rgba(
+                device,
+                queue,
+                &renderer,
+                (cw, ch),
+                clear,
+                &fills,
+                &strokes,
+                &image_draws,
+                h.images(),
+            )
+            .expect("GPU render failed");
+            let mut cpu =
+                render_to_rgba_cpu((cw, ch), clear, &fills, &strokes, &image_draws, h.images());
 
-        if let Some((algo, colors)) = dither_cfg {
-            crate::dither::apply(&mut gpu, cw, ch, algo, colors);
-            crate::dither::apply(&mut cpu, cw, ch, algo, colors);
-        }
-        (gpu, cpu)
+            if let Some((algo, colors)) = dither_cfg {
+                crate::dither::apply(&mut gpu, cw, ch, algo, colors);
+                crate::dither::apply(&mut cpu, cw, ch, algo, colors);
+            }
+            (gpu, cpu)
+        })
     }
 
     #[test]
