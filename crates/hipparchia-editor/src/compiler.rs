@@ -1,0 +1,447 @@
+use crate::toolchain::{Toolchain, WASM_TARGET};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+pub const HIPPARCHIA_GIT_URL: &str = "https://github.com/Siroko/hipparchia.git";
+pub const HIPPARCHIA_GIT_BRANCH: &str = "main";
+const SKETCH_CRATE_NAME: &str = "hipparchia_user_sketch";
+
+/// Configuration for generating per-sketch Cargo build projects and caching
+/// build artifacts in a warm shared target directory.
+#[derive(Debug, Clone)]
+pub struct CompilerConfig {
+    pub cache_root: PathBuf,
+    pub hipparchia_git_url: String,
+    pub hipparchia_git_branch: String,
+}
+
+impl Default for CompilerConfig {
+    fn default() -> Self {
+        let cache_root = dirs::cache_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("hipparchia-editor");
+        Self {
+            cache_root,
+            hipparchia_git_url: HIPPARCHIA_GIT_URL.to_string(),
+            hipparchia_git_branch: HIPPARCHIA_GIT_BRANCH.to_string(),
+        }
+    }
+}
+
+impl CompilerConfig {
+    /// Warm shared `CARGO_TARGET_DIR` reused across all sketches.
+    pub fn shared_target_dir(&self) -> PathBuf {
+        self.cache_root.join("target")
+    }
+
+    /// Deterministic per-sketch Cargo project directory.
+    pub fn sketch_project_dir(&self, sketch_path: &Path) -> PathBuf {
+        let hash = stable_path_hash(sketch_path);
+        self.cache_root
+            .join("projects")
+            .join(format!("{hash:016x}"))
+    }
+}
+
+/// Request queued for the background compiler worker.
+#[derive(Debug, Clone)]
+pub struct BuildRequest {
+    pub request_id: u64,
+    pub sketch_path: PathBuf,
+    pub assets_dir: PathBuf,
+}
+
+/// Outcome events emitted by [`BuildWorker`] back to the UI thread.
+#[derive(Debug, Clone)]
+pub enum BuildEvent {
+    Started {
+        request_id: u64,
+        sketch_path: PathBuf,
+    },
+    Succeeded {
+        request_id: u64,
+        sketch_path: PathBuf,
+        assets_dir: PathBuf,
+        wasm_bytes: Vec<u8>,
+        output: String,
+        duration: Duration,
+    },
+    Failed {
+        request_id: u64,
+        sketch_path: PathBuf,
+        summary: String,
+        output: String,
+        duration: Duration,
+    },
+}
+
+struct WorkerQueue {
+    pending: Option<BuildRequest>,
+    shutdown: bool,
+}
+
+/// Single-threaded background compiler with latest-wins request coalescing.
+/// Running one cargo invocation at a time avoids lock contention on the shared
+/// warm target directory while ensuring every save builds the newest sketch.
+pub struct BuildWorker {
+    queue: Arc<(Mutex<WorkerQueue>, Condvar)>,
+    next_id: Mutex<u64>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl BuildWorker {
+    pub fn spawn<F>(
+        toolchain: Toolchain,
+        config: CompilerConfig,
+        event_tx: mpsc::Sender<BuildEvent>,
+        on_event: F,
+    ) -> Self
+    where
+        F: Fn() + Send + Sync + 'static,
+    {
+        let queue = Arc::new((
+            Mutex::new(WorkerQueue {
+                pending: None,
+                shutdown: false,
+            }),
+            Condvar::new(),
+        ));
+
+        let queue_bg = Arc::clone(&queue);
+        let on_event = Arc::new(on_event);
+
+        let handle = thread::Builder::new()
+            .name("hipparchia-compiler".into())
+            .spawn(move || {
+                worker_loop(toolchain, config, queue_bg, event_tx, on_event);
+            })
+            .expect("failed to spawn compiler worker thread");
+
+        Self {
+            queue,
+            next_id: Mutex::new(1),
+            handle: Some(handle),
+        }
+    }
+
+    /// Enqueues a build of `sketch_path`. If another build is currently running,
+    /// this request replaces any unstarted pending request so only the latest
+    /// edit is built next.
+    pub fn trigger_build(&self, sketch_path: PathBuf, assets_dir: PathBuf) -> u64 {
+        let mut id_guard = self.next_id.lock().unwrap();
+        let request_id = *id_guard;
+        *id_guard += 1;
+        drop(id_guard);
+
+        let (lock, cvar) = &*self.queue;
+        let mut guard = lock.lock().unwrap();
+        guard.pending = Some(BuildRequest {
+            request_id,
+            sketch_path,
+            assets_dir,
+        });
+        cvar.notify_one();
+        request_id
+    }
+}
+
+impl Drop for BuildWorker {
+    fn drop(&mut self) {
+        let (lock, cvar) = &*self.queue;
+        if let Ok(mut guard) = lock.lock() {
+            guard.shutdown = true;
+            guard.pending = None;
+            cvar.notify_one();
+        }
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn worker_loop(
+    toolchain: Toolchain,
+    config: CompilerConfig,
+    queue: Arc<(Mutex<WorkerQueue>, Condvar)>,
+    event_tx: mpsc::Sender<BuildEvent>,
+    on_event: Arc<dyn Fn() + Send + Sync>,
+) {
+    let (lock, cvar) = &*queue;
+    loop {
+        let req = {
+            let mut guard = lock.lock().unwrap();
+            while guard.pending.is_none() && !guard.shutdown {
+                guard = cvar.wait(guard).unwrap();
+            }
+            if guard.shutdown {
+                break;
+            }
+            guard.pending.take().unwrap()
+        };
+
+        let _ = event_tx.send(BuildEvent::Started {
+            request_id: req.request_id,
+            sketch_path: req.sketch_path.clone(),
+        });
+        on_event();
+
+        let started = Instant::now();
+        let event = match compile_sketch(&toolchain, &config, &req.sketch_path) {
+            Ok((wasm_bytes, output)) => BuildEvent::Succeeded {
+                request_id: req.request_id,
+                sketch_path: req.sketch_path,
+                assets_dir: req.assets_dir,
+                wasm_bytes,
+                output,
+                duration: started.elapsed(),
+            },
+            Err((summary, output)) => BuildEvent::Failed {
+                request_id: req.request_id,
+                sketch_path: req.sketch_path,
+                summary,
+                output,
+                duration: started.elapsed(),
+            },
+        };
+
+        let _ = event_tx.send(event);
+        on_event();
+    }
+}
+
+/// Compiles `sketch_path` to `wasm32-unknown-unknown` in a per-sketch Cargo
+/// project sharing `config.shared_target_dir()`, returning the `.wasm` bytes and
+/// combined compiler output.
+pub fn compile_sketch(
+    toolchain: &Toolchain,
+    config: &CompilerConfig,
+    sketch_path: &Path,
+) -> Result<(Vec<u8>, String), (String, String)> {
+    let source = fs::read_to_string(sketch_path).map_err(|e| {
+        (
+            format!("Failed to read sketch file: {e}"),
+            format!("Could not read {}: {e}", sketch_path.display()),
+        )
+    })?;
+
+    let project_dir = config.sketch_project_dir(sketch_path);
+    let target_dir = config.shared_target_dir();
+
+    prepare_project(&project_dir, config, &source).map_err(|e| {
+        (
+            format!("Failed to prepare build project: {e}"),
+            format!("Project setup error in {}: {e}", project_dir.display()),
+        )
+    })?;
+
+    fs::create_dir_all(&target_dir).map_err(|e| {
+        (
+            format!("Failed to create target cache dir: {e}"),
+            format!("Could not create {}: {e}", target_dir.display()),
+        )
+    })?;
+
+    let mut cmd = toolchain.cargo_command();
+    cmd.arg("build")
+        .arg("--manifest-path")
+        .arg(project_dir.join("Cargo.toml"))
+        .arg("--target")
+        .arg(WASM_TARGET)
+        .arg("--color")
+        .arg("never")
+        .env("CARGO_TARGET_DIR", &target_dir);
+
+    let output = cmd.output().map_err(|e| {
+        (
+            format!("Failed to invoke cargo: {e}"),
+            format!("Could not execute {}: {e}", toolchain.cargo.display()),
+        )
+    })?;
+
+    let combined = combine_output(&output.stdout, &output.stderr);
+    if !output.status.success() {
+        let summary = format!("Build failed ({})", output.status);
+        return Err((summary, combined));
+    }
+
+    let wasm_path = expected_wasm_path(&target_dir);
+    let wasm_bytes = fs::read(&wasm_path).map_err(|e| {
+        (
+            format!("Compiled wasm artifact not found: {e}"),
+            format!(
+                "{combined}\n\nExpected wasm artifact at {}, but could not read it: {e}",
+                wasm_path.display()
+            ),
+        )
+    })?;
+
+    Ok((wasm_bytes, combined))
+}
+
+fn expected_wasm_path(target_dir: &Path) -> PathBuf {
+    target_dir
+        .join(WASM_TARGET)
+        .join("debug")
+        .join(format!("{SKETCH_CRATE_NAME}.wasm"))
+}
+
+fn prepare_project(project_dir: &Path, config: &CompilerConfig, source: &str) -> io::Result<()> {
+    let src_dir = project_dir.join("src");
+    fs::create_dir_all(&src_dir)?;
+
+    let cargo_toml = generate_cargo_toml(config, source);
+    write_if_changed(&project_dir.join("Cargo.toml"), &cargo_toml)?;
+    write_if_changed(&src_dir.join("main.rs"), source)?;
+    Ok(())
+}
+
+fn generate_cargo_toml(config: &CompilerConfig, source: &str) -> String {
+    let dep_line = if uses_hipparchia_sketch_ident(source) {
+        format!(
+            r#"hipparchia-sketch = {{ git = "{url}", branch = "{branch}" }}"#,
+            url = config.hipparchia_git_url,
+            branch = config.hipparchia_git_branch,
+        )
+    } else {
+        format!(
+            r#"hipparchia = {{ package = "hipparchia-sketch", git = "{url}", branch = "{branch}" }}"#,
+            url = config.hipparchia_git_url,
+            branch = config.hipparchia_git_branch,
+        )
+    };
+
+    format!(
+        r#"[package]
+name = "{SKETCH_CRATE_NAME}"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+{dep_line}
+"#
+    )
+}
+
+fn uses_hipparchia_sketch_ident(source: &str) -> bool {
+    source.contains("hipparchia_sketch::") || source.contains("extern crate hipparchia_sketch")
+}
+
+fn write_if_changed(path: &Path, content: &str) -> io::Result<()> {
+    if let Ok(existing) = fs::read_to_string(path) {
+        if existing == content {
+            return Ok(());
+        }
+    }
+    fs::write(path, content)
+}
+
+fn combine_output(stdout: &[u8], stderr: &[u8]) -> String {
+    let out = String::from_utf8_lossy(stdout);
+    let err = String::from_utf8_lossy(stderr);
+    match (out.trim().is_empty(), err.trim().is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => out.into_owned(),
+        (true, false) => err.into_owned(),
+        (false, false) => format!("{out}\n{err}"),
+    }
+}
+
+fn stable_path_hash(path: &Path) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in path.to_string_lossy().as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runner::SketchRunner;
+    use crate::starter::DEFAULT_SKETCH_SOURCE;
+    use crate::toolchain::{ToolchainResolver, ToolchainStatus};
+
+    #[test]
+    fn stable_hash_is_deterministic() {
+        let a = stable_path_hash(Path::new("/tmp/sketch_a.rs"));
+        let b = stable_path_hash(Path::new("/tmp/sketch_a.rs"));
+        let c = stable_path_hash(Path::new("/tmp/sketch_b.rs"));
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+    }
+
+    #[test]
+    fn generated_manifest_aliases_hipparchia_or_hipparchia_sketch() {
+        let cfg = CompilerConfig::default();
+        let default_toml = generate_cargo_toml(&cfg, DEFAULT_SKETCH_SOURCE);
+        assert!(default_toml.contains("hipparchia = { package = \"hipparchia-sketch\""));
+        assert!(default_toml.contains(HIPPARCHIA_GIT_BRANCH));
+
+        let sketch_toml = generate_cargo_toml(&cfg, "use hipparchia_sketch::prelude::*;");
+        assert!(sketch_toml.contains("hipparchia-sketch = {"));
+        assert!(!sketch_toml.contains("hipparchia = {"));
+    }
+
+    #[test]
+    fn compiles_and_runs_real_sketch_live_reload_loop() {
+        let ToolchainStatus::Ready(toolchain) = ToolchainResolver::default().resolve() else {
+            // Skip if wasm32-unknown-unknown target is not installed in test env.
+            return;
+        };
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let sketch_file = temp.path().join("demo.rs");
+        fs::write(&sketch_file, DEFAULT_SKETCH_SOURCE).expect("write valid sketch");
+
+        let config = CompilerConfig {
+            cache_root: temp.path().join("cache"),
+            ..CompilerConfig::default()
+        };
+
+        // 1. Build initial sketch and verify wasm executes inside hipparchia-host.
+        let (wasm1, _output) =
+            compile_sketch(&toolchain, &config, &sketch_file).expect("valid sketch should build");
+        assert!(wasm1.starts_with(b"\0asm"), "output must be valid wasm");
+
+        let mut runner1 =
+            SketchRunner::new(&wasm1, temp.path()).expect("host should instantiate wasm");
+        runner1.setup().expect("setup");
+        runner1.step().expect("step");
+        let frame1 = runner1.frame();
+        assert_eq!(frame1.width, 128);
+        assert_eq!(frame1.height, 128);
+        assert_eq!(frame1.rgba.len(), (128 * 128 * 4) as usize);
+        let pixels1 = frame1.rgba.to_vec();
+
+        // 2. Edit sketch (change background gray value), recompile, and verify pixels change.
+        let edited = DEFAULT_SKETCH_SOURCE.replace("h.background(120);", "h.background(20);");
+        fs::write(&sketch_file, edited).expect("write edited sketch");
+        let (wasm2, _output) =
+            compile_sketch(&toolchain, &config, &sketch_file).expect("edited sketch should build");
+        let mut runner2 =
+            SketchRunner::new(&wasm2, temp.path()).expect("host should instantiate edited wasm");
+        runner2.setup().expect("setup edited");
+        runner2.step().expect("step edited");
+        let pixels2 = runner2.frame().rgba.to_vec();
+        assert_ne!(
+            pixels1, pixels2,
+            "edited sketch must render visibly different frame pixels"
+        );
+
+        // 3. Introduce a syntax error and verify compiler diagnostics are returned.
+        fs::write(&sketch_file, "fn main() { let x: u32 = \"oops\"; }")
+            .expect("write invalid sketch");
+        let err = compile_sketch(&toolchain, &config, &sketch_file);
+        assert!(err.is_err(), "broken sketch must fail build");
+        let (_summary, output) = err.unwrap_err();
+        assert!(
+            output.contains("mismatched types") || output.contains("error["),
+            "expected rustc diagnostic in output, got:\n{output}"
+        );
+    }
+}
