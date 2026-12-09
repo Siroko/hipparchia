@@ -21,11 +21,12 @@ cargo run -p hipparchia-editor
 cargo run -p hipparchia-editor -- examples/dither.rs
 ```
 
-## Features (Phase 1)
+## Features
 
-- Side-by-side split view: editable monospace sketch code on the left, live nearest-neighbour scaled render on the right.
-- Live reload on save (`Cmd+S` / `Ctrl+S`) and on external file modifications via a cross-platform file watcher.
-- Compiles sketches to `wasm32-unknown-unknown` in a per-sketch Cargo project sharing a warm target cache directory, then runs them inside an embedded `wasmtime` host (`hipparchia-host`).
-- Keeps the last working sketch running if a build fails and displays raw compiler output and runtime errors in the bottom console panel.
-- Playback controls: Play/Pause, Restart, single-frame Step, frame counter, and live FPS readout.
-- Centralized toolchain resolver (`src/toolchain.rs`, with `HIPPARCHIA_TOOLCHAIN_DIR` override) ready for Phase 3 bundled toolchains.
+- **Three-section sidebar**: browse all bundled read-only framework **Examples** (with image assets resolved and one-click Duplicate into My Sketches), create sketches from the 5 starter **Templates** (`docs/content/boilerplates.md`), and manage your own remembered **My Sketches** folder.
+- **Rust syntax highlighting & line numbers**: `syntect`-powered Rust highlighting in the code pane with an aligned line-number gutter.
+- **Inline compiler diagnostics**: parses Cargo's JSON diagnostics to mark error and warning lines in the gutter with hover tooltips, underline offending spans, and list clickable problems in the output panel that jump straight to the line. Keeps the last working sketch running when a build fails.
+- **Live reload on save**: compiles sketches on save (`Cmd+S` / `Ctrl+S`) or external disk changes to `wasm32-unknown-unknown` in a per-sketch Cargo project sharing a warm target cache directory, then runs them inside an embedded `wasmtime` host (`hipparchia-host`).
+- **Loop playback & transport controls**: Play/Pause, Restart, single-frame Step, frame counter, live FPS readout, and a **Loop** toggle (on by default) that seamlessly restarts from `setup()` and frame 1 when a sketch reaches `dur()` or calls `exit()`.
+- **GIF export with 128 KB budget preview**: Export GIF uses the sketch's `save_gif` settings (or editable FPS/Frames fields when none are set) via `SketchRunner::export_gif`, records the sketch's frames once (unaffected by preview looping), and opens an animated preview showing the file size against Hipparchia's 128 KB budget (green under, red over).
+- **Centralized toolchain resolver**: `src/toolchain.rs` (with `HIPPARCHIA_TOOLCHAIN_DIR` and `<exe_dir>/toolchain` overrides) ready for Phase 3 bundled toolchains.

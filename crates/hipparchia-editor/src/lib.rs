@@ -1,6 +1,13 @@
 pub mod app;
+pub mod code_editor;
 pub mod compiler;
+pub mod diagnostics;
+pub mod gif_export;
+pub mod library;
 pub mod runner;
+pub mod settings;
+pub mod sidebar;
 pub mod starter;
+pub mod syntax;
 pub mod toolchain;
 pub mod watcher;

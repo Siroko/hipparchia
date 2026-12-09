@@ -1,3 +1,4 @@
+use crate::diagnostics::{parse_cargo_json_output, CompilerDiagnostic};
 use crate::toolchain::{bundled_resource_dirs, Toolchain, ToolchainSource, WASM_TARGET};
 use std::fs;
 use std::io;
@@ -111,6 +112,7 @@ pub enum BuildEvent {
         assets_dir: PathBuf,
         wasm_bytes: Vec<u8>,
         output: String,
+        diagnostics: Vec<CompilerDiagnostic>,
         duration: Duration,
     },
     Failed {
@@ -118,8 +120,25 @@ pub enum BuildEvent {
         sketch_path: PathBuf,
         summary: String,
         output: String,
+        diagnostics: Vec<CompilerDiagnostic>,
         duration: Duration,
     },
+}
+
+/// Successful compilation result.
+#[derive(Debug, Clone)]
+pub struct CompileSuccess {
+    pub wasm_bytes: Vec<u8>,
+    pub output: String,
+    pub diagnostics: Vec<CompilerDiagnostic>,
+}
+
+/// Failed compilation result.
+#[derive(Debug, Clone)]
+pub struct CompileFailure {
+    pub summary: String,
+    pub output: String,
+    pub diagnostics: Vec<CompilerDiagnostic>,
 }
 
 struct WorkerQueue {
@@ -234,19 +253,21 @@ fn worker_loop(
 
         let started = Instant::now();
         let event = match compile_sketch(&toolchain, &config, &req.sketch_path) {
-            Ok((wasm_bytes, output)) => BuildEvent::Succeeded {
+            Ok(ok) => BuildEvent::Succeeded {
                 request_id: req.request_id,
                 sketch_path: req.sketch_path,
                 assets_dir: req.assets_dir,
-                wasm_bytes,
-                output,
+                wasm_bytes: ok.wasm_bytes,
+                output: ok.output,
+                diagnostics: ok.diagnostics,
                 duration: started.elapsed(),
             },
-            Err((summary, output)) => BuildEvent::Failed {
+            Err(fail) => BuildEvent::Failed {
                 request_id: req.request_id,
                 sketch_path: req.sketch_path,
-                summary,
-                output,
+                summary: fail.summary,
+                output: fail.output,
+                diagnostics: fail.diagnostics,
                 duration: started.elapsed(),
             },
         };
@@ -257,35 +278,32 @@ fn worker_loop(
 }
 
 /// Compiles `sketch_path` to `wasm32-unknown-unknown` in a per-sketch Cargo
-/// project sharing `config.shared_target_dir()`, returning the `.wasm` bytes and
-/// combined compiler output.
+/// project sharing `config.shared_target_dir()`, returning the `.wasm` bytes,
+/// rendered compiler output, and parsed JSON diagnostics.
 pub fn compile_sketch(
     toolchain: &Toolchain,
     config: &CompilerConfig,
     sketch_path: &Path,
-) -> Result<(Vec<u8>, String), (String, String)> {
-    let source = fs::read_to_string(sketch_path).map_err(|e| {
-        (
-            format!("Failed to read sketch file: {e}"),
-            format!("Could not read {}: {e}", sketch_path.display()),
-        )
+) -> Result<CompileSuccess, CompileFailure> {
+    let source = fs::read_to_string(sketch_path).map_err(|e| CompileFailure {
+        summary: format!("Failed to read sketch file: {e}"),
+        output: format!("Could not read {}: {e}", sketch_path.display()),
+        diagnostics: Vec::new(),
     })?;
 
     let project_dir = config.sketch_project_dir(sketch_path);
     let target_dir = config.shared_target_dir();
 
-    prepare_project(&project_dir, config, &source).map_err(|e| {
-        (
-            format!("Failed to prepare build project: {e}"),
-            format!("Project setup error in {}: {e}", project_dir.display()),
-        )
+    prepare_project(&project_dir, config, &source).map_err(|e| CompileFailure {
+        summary: format!("Failed to prepare build project: {e}"),
+        output: format!("Project setup error in {}: {e}", project_dir.display()),
+        diagnostics: Vec::new(),
     })?;
 
-    fs::create_dir_all(&target_dir).map_err(|e| {
-        (
-            format!("Failed to create target cache dir: {e}"),
-            format!("Could not create {}: {e}", target_dir.display()),
-        )
+    fs::create_dir_all(&target_dir).map_err(|e| CompileFailure {
+        summary: format!("Failed to create target cache dir: {e}"),
+        output: format!("Could not create {}: {e}", target_dir.display()),
+        diagnostics: Vec::new(),
     })?;
 
     let mut cmd = toolchain.cargo_command();
@@ -294,6 +312,7 @@ pub fn compile_sketch(
         .arg(project_dir.join("Cargo.toml"))
         .arg("--target")
         .arg(WASM_TARGET)
+        .arg("--message-format=json")
         .arg("--color")
         .arg("never")
         .env("CARGO_TARGET_DIR", &target_dir);
@@ -313,31 +332,49 @@ pub fn compile_sketch(
         }
     }
 
-    let output = cmd.output().map_err(|e| {
-        (
-            format!("Failed to invoke cargo: {e}"),
-            format!("Could not execute {}: {e}", toolchain.cargo.display()),
-        )
+    let output = cmd.output().map_err(|e| CompileFailure {
+        summary: format!("Failed to invoke cargo: {e}"),
+        output: format!("Could not execute {}: {e}", toolchain.cargo.display()),
+        diagnostics: Vec::new(),
     })?;
 
-    let combined = combine_output(&output.stdout, &output.stderr);
+    let parsed = parse_cargo_json_output(&output.stdout, &output.stderr);
     if !output.status.success() {
-        let summary = format!("Build failed ({})", output.status);
-        return Err((summary, combined));
+        let error_count = parsed
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == crate::diagnostics::DiagnosticSeverity::Error)
+            .count();
+        let summary = if error_count == 1 {
+            "Build failed (1 error)".to_string()
+        } else if error_count > 1 {
+            format!("Build failed ({error_count} errors)")
+        } else {
+            format!("Build failed ({})", output.status)
+        };
+        return Err(CompileFailure {
+            summary,
+            output: parsed.rendered_output,
+            diagnostics: parsed.diagnostics,
+        });
     }
 
     let wasm_path = expected_wasm_path(&target_dir);
-    let wasm_bytes = fs::read(&wasm_path).map_err(|e| {
-        (
-            format!("Compiled wasm artifact not found: {e}"),
-            format!(
-                "{combined}\n\nExpected wasm artifact at {}, but could not read it: {e}",
-                wasm_path.display()
-            ),
-        )
+    let wasm_bytes = fs::read(&wasm_path).map_err(|e| CompileFailure {
+        summary: format!("Compiled wasm artifact not found: {e}"),
+        output: format!(
+            "{}\n\nExpected wasm artifact at {}, but could not read it: {e}",
+            parsed.rendered_output,
+            wasm_path.display()
+        ),
+        diagnostics: parsed.diagnostics.clone(),
     })?;
 
-    Ok((wasm_bytes, combined))
+    Ok(CompileSuccess {
+        wasm_bytes,
+        output: parsed.rendered_output,
+        diagnostics: parsed.diagnostics,
+    })
 }
 
 fn expected_wasm_path(target_dir: &Path) -> PathBuf {
@@ -493,17 +530,6 @@ fn write_if_changed(path: &Path, content: &str) -> io::Result<()> {
     fs::write(path, content)
 }
 
-fn combine_output(stdout: &[u8], stderr: &[u8]) -> String {
-    let out = String::from_utf8_lossy(stdout);
-    let err = String::from_utf8_lossy(stderr);
-    match (out.trim().is_empty(), err.trim().is_empty()) {
-        (true, true) => String::new(),
-        (false, true) => out.into_owned(),
-        (true, false) => err.into_owned(),
-        (false, false) => format!("{out}\n{err}"),
-    }
-}
-
 fn stable_path_hash(path: &Path) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in path.to_string_lossy().as_bytes() {
@@ -648,12 +674,12 @@ mod tests {
         );
 
         // 1. Build initial sketch and verify wasm executes inside hipparchia-host.
-        let (wasm1, _output) =
+        let build1 =
             compile_sketch(&toolchain, &config, &sketch_file).expect("valid sketch should build");
-        assert!(wasm1.starts_with(b"\0asm"), "output must be valid wasm");
+        assert!(build1.wasm_bytes.starts_with(b"\0asm"), "output must be valid wasm");
 
-        let mut runner1 =
-            SketchRunner::new(&wasm1, temp.path()).expect("host should instantiate wasm");
+        let mut runner1 = SketchRunner::new(&build1.wasm_bytes, temp.path())
+            .expect("host should instantiate wasm");
         runner1.setup().expect("setup");
         runner1.step().expect("step");
         let frame1 = runner1.frame();
@@ -665,10 +691,10 @@ mod tests {
         // 2. Edit sketch (change background gray value), recompile, and verify pixels change.
         let edited = DEFAULT_SKETCH_SOURCE.replace("h.background(120);", "h.background(20);");
         fs::write(&sketch_file, edited).expect("write edited sketch");
-        let (wasm2, _output) =
+        let build2 =
             compile_sketch(&toolchain, &config, &sketch_file).expect("edited sketch should build");
-        let mut runner2 =
-            SketchRunner::new(&wasm2, temp.path()).expect("host should instantiate edited wasm");
+        let mut runner2 = SketchRunner::new(&build2.wasm_bytes, temp.path())
+            .expect("host should instantiate edited wasm");
         runner2.setup().expect("setup edited");
         runner2.step().expect("step edited");
         let pixels2 = runner2.frame().rgba.to_vec();
@@ -677,15 +703,25 @@ mod tests {
             "edited sketch must render visibly different frame pixels"
         );
 
-        // 3. Introduce a syntax error and verify compiler diagnostics are returned.
-        fs::write(&sketch_file, "fn main() { let x: u32 = \"oops\"; }")
+        // 3. Introduce a type error and verify structured JSON diagnostics are returned.
+        fs::write(&sketch_file, "fn main() {\n    let x: u32 = \"oops\";\n}\n")
             .expect("write invalid sketch");
         let err = compile_sketch(&toolchain, &config, &sketch_file);
         assert!(err.is_err(), "broken sketch must fail build");
-        let (_summary, output) = err.unwrap_err();
+        let failure = err.unwrap_err();
         assert!(
-            output.contains("mismatched types") || output.contains("error["),
-            "expected rustc diagnostic in output, got:\n{output}"
+            failure.output.contains("mismatched types") || failure.output.contains("error["),
+            "expected rustc diagnostic in output, got:\n{}",
+            failure.output
+        );
+        assert!(
+            failure.diagnostics.iter().any(|d| {
+                d.severity == crate::diagnostics::DiagnosticSeverity::Error
+                    && d.line_start == 2
+                    && d.message.contains("mismatched types")
+            }),
+            "expected structured error diagnostic on line 2, got: {:?}",
+            failure.diagnostics
         );
     }
 }
