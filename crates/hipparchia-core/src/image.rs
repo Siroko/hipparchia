@@ -322,7 +322,13 @@ mod tests {
 
     /// Write a tiny 4x4 PNG of a known color into a temp dir, return its path.
     fn write_test_png() -> (PathBuf, String) {
-        let dir = std::env::temp_dir().join(format!("hipparchia-img-test-{}", std::process::id()));
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "hipparchia-img-test-{}-{id}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("test.png");
         let mut buf = image::RgbaImage::new(4, 4);
