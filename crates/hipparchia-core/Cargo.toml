@@ -1,0 +1,12 @@
+[package]
+name = "hipparchia-core"
+version = "0.1.0"
+edition = "2021"
+description = "Window-free core for Hipparchia: Context API, WebGPU offscreen rasterization, dithering, and GIF recording"
+
+[dependencies]
+wgpu = "=25.0.2"
+pollster = "1"
+bytemuck = { version = "1", features = ["derive"] }
+gif = "0.14.2"
+image = "0.25"

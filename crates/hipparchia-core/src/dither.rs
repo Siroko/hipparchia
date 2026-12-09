@@ -5,12 +5,24 @@
 use crate::context::Context;
 
 /// Dithering algorithm used by [`Context::dither`].
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DitherAlgorithm {
     /// Floyd-Steinberg error diffusion (scattered dots).
-    Floyd,
+    Floyd = 0,
     /// Ordered dithering with a 4x4 Bayer matrix (regular pattern).
-    Bayer,
+    Bayer = 1,
+}
+
+impl DitherAlgorithm {
+    /// Decode from the stable ABI discriminant.
+    pub fn from_u32(v: u32) -> Option<Self> {
+        match v {
+            0 => Some(DitherAlgorithm::Floyd),
+            1 => Some(DitherAlgorithm::Bayer),
+            _ => None,
+        }
+    }
 }
 
 impl Context {
@@ -32,7 +44,7 @@ const BAYER4: [[f32; 4]; 4] = [
 
 /// Quantize an RGBA frame in place (gray value in r = g = b) to `colors`
 /// evenly spaced levels in 0..=255.
-pub(crate) fn apply(pixels: &mut [u8], width: u32, height: u32, algorithm: DitherAlgorithm, colors: u8) {
+pub fn apply(pixels: &mut [u8], width: u32, height: u32, algorithm: DitherAlgorithm, colors: u8) {
     let colors = colors.clamp(2, 16) as usize;
     let step = 255.0 / (colors - 1) as f32;
     // nearest of the `colors` output levels

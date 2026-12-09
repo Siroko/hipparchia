@@ -11,33 +11,48 @@ use crate::GRAY_LEVELS;
 /// Stroke cap style for `line`. Only [`StrokeCap::Rect`] exists: lines are
 /// rendered as quads that end exactly at their endpoints (butt cap), which is
 /// what Processing's `strokeCap(RECT)` means.
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StrokeCap {
     /// Butt cap — the line ends exactly at the endpoint (the only style).
-    Rect,
+    Rect = 0,
 }
 
 /// The six spot colors — the only non-gray colors in the framework (the six
 /// non-black/white corners of the RGB cube). Pass one to
 /// [`Context::highlight`] to fill shapes in that color, like Processing's
 /// `fill(#00ff00)`.
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HighlightColor {
     /// `#ff0000`
-    Red,
+    Red = 0,
     /// `#00ff00`
-    Green,
+    Green = 1,
     /// `#0000ff`
-    Blue,
+    Blue = 2,
     /// `#ffff00`
-    Yellow,
+    Yellow = 3,
     /// `#ff00ff`
-    Magenta,
+    Magenta = 4,
     /// `#00ffff`
-    Cyan,
+    Cyan = 5,
 }
 
 impl HighlightColor {
+    /// Decode from the stable ABI discriminant.
+    pub fn from_u32(v: u32) -> Option<Self> {
+        match v {
+            0 => Some(HighlightColor::Red),
+            1 => Some(HighlightColor::Green),
+            2 => Some(HighlightColor::Blue),
+            3 => Some(HighlightColor::Yellow),
+            4 => Some(HighlightColor::Magenta),
+            5 => Some(HighlightColor::Cyan),
+            _ => None,
+        }
+    }
+
     /// Linear RGBA intensity in [0, 1].
     pub(crate) fn rgba(self) -> [f32; 4] {
         match self {
@@ -83,11 +98,9 @@ impl Context {
     pub fn highlight(&mut self, color: HighlightColor) {
         match self.highlight_color {
             None => self.highlight_color = Some(color),
-            Some(locked) if locked != color => {
-                if !self.highlight_color_warned {
-                    self.highlight_color_warned = true;
-                    eprintln!("highlight: spot color already locked to {locked:?}; ignoring {color:?}");
-                }
+            Some(locked) if locked != color && !self.highlight_color_warned => {
+                self.highlight_color_warned = true;
+                eprintln!("highlight: spot color already locked to {locked:?}; ignoring {color:?}");
             }
             _ => {}
         }
