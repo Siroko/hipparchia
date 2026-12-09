@@ -1,4 +1,4 @@
-use crate::toolchain::{Toolchain, WASM_TARGET};
+use crate::toolchain::{bundled_resource_dirs, Toolchain, ToolchainSource, WASM_TARGET};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 pub const HIPPARCHIA_GIT_URL: &str = "https://github.com/Siroko/hipparchia.git";
 pub const HIPPARCHIA_GIT_BRANCH: &str = "main";
+/// Optional environment variable pointing to a local `hipparchia-sketch` crate directory.
+pub const SKETCH_CRATE_DIR_ENV: &str = "HIPPARCHIA_SKETCH_CRATE_DIR";
 const SKETCH_CRATE_NAME: &str = "hipparchia_user_sketch";
 
 /// Source used for the `hipparchia-sketch` dependency in generated per-sketch
@@ -24,9 +26,21 @@ pub enum SketchCrateSource {
 }
 
 impl SketchCrateSource {
-    /// Resolves `crates/hipparchia-sketch` from the surrounding workspace when
-    /// running inside this repository, or falls back to [`Self::git_default`].
+    /// Resolves `hipparchia-sketch` in priority order:
+    /// 1. `HIPPARCHIA_SKETCH_CRATE_DIR` environment variable, if set
+    /// 2. Bundled app resources (`<resource_root>/crates/hipparchia-sketch`)
+    /// 3. Surrounding workspace `crates/hipparchia-sketch` when running from this repo
+    /// 4. Fallback to [`Self::git_default`]
     pub fn discover() -> Self {
+        if let Some(dir) = std::env::var_os(SKETCH_CRATE_DIR_ENV) {
+            let path = PathBuf::from(dir);
+            if is_hipparchia_sketch_crate(&path) {
+                return Self::LocalPath(normalize_local_path(&path));
+            }
+        }
+        if let Some(bundled) = discover_bundled_sketch_crate(&bundled_resource_dirs()) {
+            return Self::LocalPath(bundled);
+        }
         if let Some(local) = discover_workspace_sketch_crate() {
             return Self::LocalPath(local);
         }
@@ -284,6 +298,21 @@ pub fn compile_sketch(
         .arg("never")
         .env("CARGO_TARGET_DIR", &target_dir);
 
+    // Local hipparchia-sketch has zero external dependencies; building offline
+    // guarantees zero network traffic and fast cold builds without crates.io access.
+    if matches!(config.sketch_source, SketchCrateSource::LocalPath(_)) {
+        cmd.arg("--offline");
+    }
+
+    // Isolate CARGO_HOME for bundled toolchains so host ~/.cargo/config.toml
+    // settings (custom linkers, wrappers, mirrors) cannot break packaged builds.
+    if matches!(toolchain.source, ToolchainSource::Bundled(_)) {
+        let cargo_home = config.cache_root.join("cargo-home");
+        if fs::create_dir_all(&cargo_home).is_ok() {
+            cmd.env("CARGO_HOME", cargo_home);
+        }
+    }
+
     let output = cmd.output().map_err(|e| {
         (
             format!("Failed to invoke cargo: {e}"),
@@ -326,6 +355,20 @@ fn prepare_project(project_dir: &Path, config: &CompilerConfig, source: &str) ->
     write_if_changed(&project_dir.join("Cargo.toml"), &cargo_toml)?;
     write_if_changed(&src_dir.join("main.rs"), source)?;
     Ok(())
+}
+
+fn discover_bundled_sketch_crate(resource_roots: &[PathBuf]) -> Option<PathBuf> {
+    for root in resource_roots {
+        for candidate in [
+            root.join("crates").join("hipparchia-sketch"),
+            root.join("hipparchia-sketch"),
+        ] {
+            if is_hipparchia_sketch_crate(&candidate) {
+                return Some(normalize_local_path(&candidate));
+            }
+        }
+    }
+    None
 }
 
 fn discover_workspace_sketch_crate() -> Option<PathBuf> {
@@ -475,7 +518,9 @@ mod tests {
     use super::*;
     use crate::runner::SketchRunner;
     use crate::starter::DEFAULT_SKETCH_SOURCE;
-    use crate::toolchain::{ToolchainResolver, ToolchainStatus};
+    use crate::toolchain::{
+        bundled_resource_dirs_from_exe, ToolchainResolver, ToolchainStatus,
+    };
 
     #[test]
     fn stable_hash_is_deterministic() {
@@ -539,6 +584,44 @@ mod tests {
     fn discovery_returns_none_outside_workspace() {
         let temp = tempfile::tempdir().expect("tempdir");
         assert_eq!(find_workspace_sketch_crate_from(temp.path()), None);
+    }
+
+    #[test]
+    fn discovers_bundled_sketch_crate_in_macos_and_portable_layouts() {
+        let temp = tempfile::tempdir().expect("tempdir");
+
+        // macOS .app bundle layout: Contents/MacOS/hipparchia-editor -> Contents/Resources/crates/hipparchia-sketch
+        let mac_exe = temp
+            .path()
+            .join("Hipparchia Editor.app/Contents/MacOS/hipparchia-editor");
+        let mac_crate = temp
+            .path()
+            .join("Hipparchia Editor.app/Contents/Resources/crates/hipparchia-sketch");
+        fs::create_dir_all(&mac_crate).expect("create bundled sketch crate dir");
+        fs::write(
+            mac_crate.join("Cargo.toml"),
+            "[package]\nname = \"hipparchia-sketch\"\nversion = \"0.1.0\"\n",
+        )
+        .expect("write Cargo.toml");
+
+        let mac_roots = bundled_resource_dirs_from_exe(&mac_exe);
+        let found_mac = discover_bundled_sketch_crate(&mac_roots).expect("mac bundled crate");
+        assert_eq!(found_mac, normalize_local_path(&mac_crate));
+
+        // Portable layout: <dir>/hipparchia-editor -> <dir>/crates/hipparchia-sketch
+        let portable_exe = temp.path().join("portable/hipparchia-editor");
+        let portable_crate = temp.path().join("portable/crates/hipparchia-sketch");
+        fs::create_dir_all(&portable_crate).expect("create portable sketch crate dir");
+        fs::write(
+            portable_crate.join("Cargo.toml"),
+            "[package]\nname = \"hipparchia-sketch\"\nversion = \"0.1.0\"\n",
+        )
+        .expect("write Cargo.toml");
+
+        let portable_roots = bundled_resource_dirs_from_exe(&portable_exe);
+        let found_portable =
+            discover_bundled_sketch_crate(&portable_roots).expect("portable bundled crate");
+        assert_eq!(found_portable, normalize_local_path(&portable_crate));
     }
 
     #[test]
