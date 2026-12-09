@@ -10,13 +10,43 @@ pub const HIPPARCHIA_GIT_URL: &str = "https://github.com/Siroko/hipparchia.git";
 pub const HIPPARCHIA_GIT_BRANCH: &str = "main";
 const SKETCH_CRATE_NAME: &str = "hipparchia_user_sketch";
 
+/// Source used for the `hipparchia-sketch` dependency in generated per-sketch
+/// Cargo projects.
+///
+/// Defaults to the local workspace `crates/hipparchia-sketch` path when running
+/// from the Hipparchia workspace, falling back to the `Siroko/hipparchia` `main`
+/// git repository otherwise. Phase 3 installers can point this at bundled crate
+/// sources via [`SketchCrateSource::LocalPath`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SketchCrateSource {
+    LocalPath(PathBuf),
+    Git { url: String, branch: String },
+}
+
+impl SketchCrateSource {
+    /// Resolves `crates/hipparchia-sketch` from the surrounding workspace when
+    /// running inside this repository, or falls back to [`Self::git_default`].
+    pub fn discover() -> Self {
+        if let Some(local) = discover_workspace_sketch_crate() {
+            return Self::LocalPath(local);
+        }
+        Self::git_default()
+    }
+
+    pub fn git_default() -> Self {
+        Self::Git {
+            url: HIPPARCHIA_GIT_URL.to_string(),
+            branch: HIPPARCHIA_GIT_BRANCH.to_string(),
+        }
+    }
+}
+
 /// Configuration for generating per-sketch Cargo build projects and caching
 /// build artifacts in a warm shared target directory.
 #[derive(Debug, Clone)]
 pub struct CompilerConfig {
     pub cache_root: PathBuf,
-    pub hipparchia_git_url: String,
-    pub hipparchia_git_branch: String,
+    pub sketch_source: SketchCrateSource,
 }
 
 impl Default for CompilerConfig {
@@ -26,8 +56,7 @@ impl Default for CompilerConfig {
             .join("hipparchia-editor");
         Self {
             cache_root,
-            hipparchia_git_url: HIPPARCHIA_GIT_URL.to_string(),
-            hipparchia_git_branch: HIPPARCHIA_GIT_BRANCH.to_string(),
+            sketch_source: SketchCrateSource::discover(),
         }
     }
 }
@@ -299,23 +328,88 @@ fn prepare_project(project_dir: &Path, config: &CompilerConfig, source: &str) ->
     Ok(())
 }
 
+fn discover_workspace_sketch_crate() -> Option<PathBuf> {
+    let candidates = [
+        std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from),
+        std::env::current_dir().ok(),
+        std::env::current_exe().ok(),
+    ];
+
+    for start in candidates.into_iter().flatten() {
+        if let Some(found) = find_workspace_sketch_crate_from(&start) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn find_workspace_sketch_crate_from(start: &Path) -> Option<PathBuf> {
+    for ancestor in start.ancestors() {
+        let candidate = ancestor.join("crates").join("hipparchia-sketch");
+        if is_hipparchia_sketch_crate(&candidate) {
+            return Some(normalize_local_path(&candidate));
+        }
+    }
+    None
+}
+
+fn is_hipparchia_sketch_crate(dir: &Path) -> bool {
+    let manifest = dir.join("Cargo.toml");
+    let Ok(contents) = fs::read_to_string(&manifest) else {
+        return false;
+    };
+    contents.contains(r#"name = "hipparchia-sketch""#)
+}
+
+fn normalize_local_path(path: &Path) -> PathBuf {
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| {
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map(|cwd| cwd.join(path))
+                .unwrap_or_else(|_| path.to_path_buf())
+        }
+    });
+    strip_windows_verbatim_prefix(resolved)
+}
+
+fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(s) = path.to_str() {
+            if let Some(stripped) = s.strip_prefix(r"\\?\") {
+                if !stripped.starts_with("UNC\\") {
+                    return PathBuf::from(stripped);
+                }
+            }
+        }
+    }
+    path
+}
+
 fn generate_cargo_toml(config: &CompilerConfig, source: &str) -> String {
+    let source_fields = match &config.sketch_source {
+        SketchCrateSource::LocalPath(path) => {
+            format!("path = {}", toml_basic_string(&path.to_string_lossy()))
+        }
+        SketchCrateSource::Git { url, branch } => format!(
+            "git = {}, branch = {}",
+            toml_basic_string(url),
+            toml_basic_string(branch),
+        ),
+    };
+
     let dep_line = if uses_hipparchia_sketch_ident(source) {
-        format!(
-            r#"hipparchia-sketch = {{ git = "{url}", branch = "{branch}" }}"#,
-            url = config.hipparchia_git_url,
-            branch = config.hipparchia_git_branch,
-        )
+        format!("hipparchia-sketch = {{ {source_fields} }}")
     } else {
-        format!(
-            r#"hipparchia = {{ package = "hipparchia-sketch", git = "{url}", branch = "{branch}" }}"#,
-            url = config.hipparchia_git_url,
-            branch = config.hipparchia_git_branch,
-        )
+        format!(r#"hipparchia = {{ package = "hipparchia-sketch", {source_fields} }}"#)
     };
 
     format!(
-        r#"[package]
+        r#"[workspace]
+
+[package]
 name = "{SKETCH_CRATE_NAME}"
 version = "0.1.0"
 edition = "2021"
@@ -324,6 +418,23 @@ edition = "2021"
 {dep_line}
 "#
     )
+}
+
+fn toml_basic_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
 }
 
 fn uses_hipparchia_sketch_ident(source: &str) -> bool {
@@ -376,10 +487,14 @@ mod tests {
     }
 
     #[test]
-    fn generated_manifest_aliases_hipparchia_or_hipparchia_sketch() {
-        let cfg = CompilerConfig::default();
+    fn generated_manifest_aliases_hipparchia_or_hipparchia_sketch_for_git_fallback() {
+        let cfg = CompilerConfig {
+            sketch_source: SketchCrateSource::git_default(),
+            ..CompilerConfig::default()
+        };
         let default_toml = generate_cargo_toml(&cfg, DEFAULT_SKETCH_SOURCE);
         assert!(default_toml.contains("hipparchia = { package = \"hipparchia-sketch\""));
+        assert!(default_toml.contains(HIPPARCHIA_GIT_URL));
         assert!(default_toml.contains(HIPPARCHIA_GIT_BRANCH));
 
         let sketch_toml = generate_cargo_toml(&cfg, "use hipparchia_sketch::prelude::*;");
@@ -388,10 +503,51 @@ mod tests {
     }
 
     #[test]
+    fn generated_manifest_uses_local_path_and_escapes_backslashes() {
+        let cfg = CompilerConfig {
+            sketch_source: SketchCrateSource::LocalPath(PathBuf::from(
+                r"C:\work\hipparchia\crates\hipparchia-sketch",
+            )),
+            ..CompilerConfig::default()
+        };
+        let toml = generate_cargo_toml(&cfg, DEFAULT_SKETCH_SOURCE);
+        assert!(toml.contains("[workspace]"));
+        assert!(toml.contains(
+            r#"hipparchia = { package = "hipparchia-sketch", path = "C:\\work\\hipparchia\\crates\\hipparchia-sketch" }"#
+        ));
+        assert!(!toml.contains("git ="));
+    }
+
+    #[test]
+    fn default_config_discovers_workspace_sketch_crate() {
+        let cfg = CompilerConfig::default();
+        match cfg.sketch_source {
+            SketchCrateSource::LocalPath(path) => {
+                assert!(
+                    path.join("Cargo.toml").is_file(),
+                    "discovered path {} must contain Cargo.toml",
+                    path.display()
+                );
+            }
+            other => panic!(
+                "expected local workspace hipparchia-sketch path when running in workspace, got {other:?}"
+            ),
+        }
+    }
+
+    #[test]
+    fn discovery_returns_none_outside_workspace() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        assert_eq!(find_workspace_sketch_crate_from(temp.path()), None);
+    }
+
+    #[test]
     fn compiles_and_runs_real_sketch_live_reload_loop() {
-        let ToolchainStatus::Ready(toolchain) = ToolchainResolver::default().resolve() else {
-            // Skip if wasm32-unknown-unknown target is not installed in test env.
-            return;
+        let toolchain = match ToolchainResolver::default().resolve() {
+            ToolchainStatus::Ready(toolchain) => toolchain,
+            other => panic!(
+                "expected wasm32-unknown-unknown toolchain to be ready for real-render editor test, got: {other:?}"
+            ),
         };
 
         let temp = tempfile::tempdir().expect("tempdir");
@@ -402,6 +558,11 @@ mod tests {
             cache_root: temp.path().join("cache"),
             ..CompilerConfig::default()
         };
+        assert!(
+            matches!(config.sketch_source, SketchCrateSource::LocalPath(_)),
+            "workspace test should compile sketches against local crates/hipparchia-sketch, got {:?}",
+            config.sketch_source
+        );
 
         // 1. Build initial sketch and verify wasm executes inside hipparchia-host.
         let (wasm1, _output) =

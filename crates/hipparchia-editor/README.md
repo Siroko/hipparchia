@@ -11,12 +11,14 @@ Desktop editor for [Hipparchia](https://github.com/Siroko/hipparchia) sketches: 
 
 ## Running
 
+From the workspace root:
+
 ```bash
 # Open the default starter sketch
-cargo run
+cargo run -p hipparchia-editor
 
 # Open an existing sketch file
-cargo run -- path/to/my_sketch.rs
+cargo run -p hipparchia-editor -- examples/dither.rs
 ```
 
 ## Features (Phase 1)
